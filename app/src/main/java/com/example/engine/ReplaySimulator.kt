@@ -1,9 +1,7 @@
 package com.example.engine
 
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.max
-import kotlin.math.min
 
 /**
  * Canonical deterministic replay simulator and 0-tolerance anti-cheat verifier.
@@ -48,7 +46,7 @@ object ReplaySimulator {
 
         var px = START_X
         var py = START_Y
-        var stamina = 100.0
+        val stamina = FixedPointStamina(100_000)
         var score = 0
         var combo = 0
         var timer = difficulty.startTimer
@@ -75,9 +73,9 @@ object ReplaySimulator {
 
         fun applyTick(t: Int): String? {
             timer -= timerDrainForTick(t, power)
-            stamina = (stamina + biomeRule.staminaPerTick).coerceIn(0.0, 100.0)
+            stamina.recoverTick(biomeRule.staminaPerTickMilliPercent)
             if (biome == Biome.VOLCANO && power == PowerupType.SHIELD) {
-                stamina = min(100.0, stamina + 0.4)
+                stamina.recoverTick(400)
             }
             if (power != null && t > powerUntilTick) {
                 power = null
@@ -119,7 +117,7 @@ object ReplaySimulator {
                     }
                     px = nx
                     py = ny
-                    stamina = min(100.0, stamina + if (power == PowerupType.SPEED) 1.0 else 0.5)
+                    stamina.recoverTick(if (power == PowerupType.SPEED) 1_000 else 500)
 
                     // Ice biome deterministic slide
                     if (biome == Biome.ICE && rng() < biomeRule.slideChance) {
@@ -133,7 +131,7 @@ object ReplaySimulator {
 
                     val curKey = "$px,$py"
                     if (curKey in traps) {
-                        stamina = max(0.0, stamina - biomeRule.trapDamage)
+                        stamina.drainClamped(biomeRule.trapDamage * 1_000)
                     }
                     if (gems.remove(curKey)) {
                         score += gemGain(biome, modifier)
@@ -157,14 +155,14 @@ object ReplaySimulator {
                     if (block.special == BlockSpecial.LOCKED && !hasKey) {
                         return VerifyResult(ok = false, reason = "locked without key $i")
                     }
-                    if (stamina <= 0.0) {
+                    if (stamina.currentMilliPercent <= 0) {
                         return VerifyResult(ok = false, reason = "0 stamina $i")
                     }
                     var cost = block.kind.staminaCost
                     if (power == PowerupType.PICK) {
-                        cost = ceil(cost / 2.0).toInt()
+                        cost = (cost + 1) / 2
                     }
-                    stamina = max(0.0, stamina - cost)
+                    stamina.drainClamped(cost * 1_000)
 
                     val dmg = if (power == PowerupType.PICK) 2 else 1
                     val remainingHp = (hp[key] ?: block.hp) - dmg
@@ -175,7 +173,7 @@ object ReplaySimulator {
                     if (remainingHp <= 0) {
                         blocks.remove(key)
                         score += 20
-                        stamina = min(100.0, stamina + 4.0)
+                        stamina.recoverTick(4_000)
 
                         when (block.special) {
                             BlockSpecial.EXPLOSIVE -> {
@@ -192,7 +190,7 @@ object ReplaySimulator {
                             BlockSpecial.ICE -> timer += 5
                             BlockSpecial.LAVA -> {
                                 if (power != PowerupType.SHIELD) {
-                                    stamina = max(0.0, stamina - 15.0)
+                                    stamina.drainClamped(15_000)
                                 }
                             }
                             else -> Unit

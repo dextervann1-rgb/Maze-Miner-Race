@@ -320,4 +320,31 @@ class MazeMinerEngineTest {
         assertEquals(1500, partial.first().bestScore)
         assertEquals(44, partial.first().bestTimeSeconds)
     }
+
+    @Test
+    fun fixedPointStaminaHasZeroDriftAcrossTenThousandTicks() {
+        val stamina = com.example.engine.FixedPointStamina(100_000)
+        assertEquals(100_000, stamina.currentMilliPercent)
+        assertEquals(1.0f, stamina.normalizedForUi(), 0.00001f)
+
+        // Consume 50% exactly, reject over-consumption
+        assertTrue(stamina.tryConsume(50_000))
+        assertEquals(50_000, stamina.currentMilliPercent)
+        assertFalse(stamina.tryConsume(50_001))
+        assertEquals(50_000, stamina.currentMilliPercent)
+
+        // 10,000 alternating +180 / -180 ticks must return to the EXACT bit-identical integer
+        repeat(10_000) {
+            stamina.recoverTick(180)
+            stamina.drainClamped(180)
+        }
+        assertEquals(50_000, stamina.currentMilliPercent)
+        assertEquals(0.5f, stamina.normalizedForUi(), 0.00001f)
+
+        // Clamps cleanly at bounds [0, maxStaminaMilliPercent]
+        stamina.drainClamped(999_999)
+        assertEquals(0, stamina.currentMilliPercent)
+        stamina.recoverTick(999_999)
+        assertEquals(100_000, stamina.currentMilliPercent)
+    }
 }

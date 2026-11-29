@@ -59,21 +59,54 @@ data class MazeState(
     val checkpoints: List<GridPos> = emptyList()
 )
 
+/**
+ * Zero-drift fixed-point stamina accumulator (100_000 = 100.000%).
+ * Keeps simulation stamina math strictly in 32-bit integer arithmetic across CPU architectures.
+ */
+class FixedPointStamina(
+    val maxStaminaMilliPercent: Int = 100_000
+) {
+    var currentMilliPercent: Int = maxStaminaMilliPercent
+        private set
+
+    fun recoverTick(recoveryPerTickMilliPercent: Int) {
+        currentMilliPercent = (currentMilliPercent + recoveryPerTickMilliPercent)
+            .coerceIn(0, maxStaminaMilliPercent)
+    }
+
+    fun tryConsume(costMilliPercent: Int): Boolean {
+        if (currentMilliPercent < costMilliPercent) return false
+        currentMilliPercent -= costMilliPercent
+        return true
+    }
+
+    fun drainClamped(costMilliPercent: Int) {
+        currentMilliPercent = (currentMilliPercent - costMilliPercent)
+            .coerceIn(0, maxStaminaMilliPercent)
+    }
+
+    // Normalized 0f..1f strictly for UI progress bar rendering (never used in sim logic)
+    fun normalizedForUi(): Float = currentMilliPercent / maxStaminaMilliPercent.toFloat()
+}
+
 data class BiomeRule(
     val visionDelta: Int,
-    val staminaPerTick: Double,
+    val staminaPerTickMilliPercent: Int,
     val slideChance: Double = 0.0,
     val gemMultiplier: Int = 1,
     val trapDamage: Int = 0,
     val trapCount: Int = 0
-)
+) {
+    val staminaPerTick: Double
+        get() = staminaPerTickMilliPercent / 1000.0
+}
 
 enum class Biome(val wireName: String, val rule: BiomeRule) {
-    DESERT("Desert", BiomeRule(visionDelta = -1, staminaPerTick = -0.5)),
-    ICE("Ice", BiomeRule(visionDelta = 0, staminaPerTick = 0.5, slideChance = 0.18)),
-    VOLCANO("Volcano", BiomeRule(visionDelta = 0, staminaPerTick = -0.4)),
-    CAVERN("Cavern", BiomeRule(visionDelta = -1, staminaPerTick = 0.0, gemMultiplier = 2)),
-    RUINS("Ruins", BiomeRule(visionDelta = 0, staminaPerTick = 0.0, trapDamage = 12, trapCount = 5))
+    DESERT("Desert", BiomeRule(visionDelta = -1, staminaPerTickMilliPercent = -500)),
+    ICE("Ice", BiomeRule(visionDelta = 0, staminaPerTickMilliPercent = 500, slideChance = 0.18)),
+    VOLCANO("Volcano", BiomeRule(visionDelta = 0, staminaPerTickMilliPercent = -400)),
+    CAVERN("Cavern", BiomeRule(visionDelta = -1, staminaPerTickMilliPercent = 0, gemMultiplier = 2)),
+    RUINS("Ruins", BiomeRule(visionDelta = 0, staminaPerTickMilliPercent = 0, trapDamage = 12, trapCount = 5))
 }
 
 enum class Modifier(val wireName: String) {

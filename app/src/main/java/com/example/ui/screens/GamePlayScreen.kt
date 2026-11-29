@@ -389,6 +389,53 @@ fun GamePlayScreen(
                         )
                     }
                 }
+            } else if (race.status == RaceStatus.PLAYING) {
+                // Unmistakable Live Win-Condition Mission Strip: always tells the player HOW TO WIN!
+                val obj = race.nextPlayerObjective
+                val objSteps = abs(obj.x - race.playerPos.x) + abs(obj.y - race.playerPos.y)
+                val opponentName = race.pvpOpponentName ?: race.ghostRacerName ?: race.rivalPersonality.wireName
+                val rivalThreat = rivalDist <= 5 && race.portalUnlocked
+                val missionColor = when {
+                    rivalThreat -> RivalCrimson
+                    race.portalUnlocked -> EmeraldGem
+                    else -> ForgedGold
+                }
+                val missionText = when {
+                    rivalThreat -> "🚨 $opponentName $rivalDist TILES FROM WIN — CARVE SHORTCUT!"
+                    race.portalUnlocked -> "🎯 WIN: Reach 🏁 Exit Portal ($objSteps tiles) before $opponentName!"
+                    else -> "🎯 WIN: Sync ⚡ Beacons (${race.playerCheckpointsCleared.size}/${race.checkpoints.size}) → 🏁 Exit before $opponentName"
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = missionColor.copy(alpha = if (rivalThreat) 0.22f else 0.14f),
+                    border = BorderStroke(1.dp, missionColor.copy(alpha = 0.72f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("hud_win_objective_strip")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = missionText,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            color = missionColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (race.shortcutsCarved > 0) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "✂️ ${race.shortcutsCarved}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                                color = CrystalCyan
+                            )
+                        }
+                    }
+                }
             }
 
             // Row 3: Translucent Stamina, Powerup & Live Fever 5x Charge Strip
@@ -689,20 +736,62 @@ fun GamePlayScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // Dynamic Interactive MINE Button: telegraphs target rock HP, TNT blast, or Precision Crit readiness!
+                val frontPos = com.example.engine.GridPos(
+                    race.playerPos.x + race.facingDir.x,
+                    race.playerPos.y + race.facingDir.y
+                )
+                val activeTargetPos = race.targetBlock
+                    ?.takeIf { abs(it.x - race.playerPos.x) + abs(it.y - race.playerPos.y) == 1 && race.blocks.containsKey(it.key) }
+                    ?: frontPos.takeIf { race.blocks.containsKey(it.key) }
+                val activeTargetBlock = activeTargetPos?.let { race.blocks[it.key] }
+                val isCritWindowLive = androidx.compose.runtime.produceState(
+                    initialValue = false,
+                    key1 = race.critTargetPos,
+                    key2 = race.critWindowEndMs
+                ) {
+                    val target = race.critTargetPos
+                    if (!race.isPractice || target == null || race.critWindowEndMs <= 0L) {
+                        value = false
+                    } else {
+                        val now = System.currentTimeMillis()
+                        val waitOpen = (race.critWindowStartMs - now).coerceAtLeast(0L)
+                        if (waitOpen > 0L) kotlinx.coroutines.delay(waitOpen)
+                        val remaining = (race.critWindowEndMs - System.currentTimeMillis()).coerceAtLeast(0L)
+                        if (remaining > 0L) {
+                            value = true
+                            kotlinx.coroutines.delay(remaining)
+                        }
+                        value = false
+                    }
+                }.value
+                val critPrimed = isCritWindowLive && activeTargetPos != null && race.critTargetPos == activeTargetPos
+                val mineAccent = when {
+                    critPrimed -> Color(0xFFFFEA00)
+                    activeTargetBlock?.special == com.example.engine.BlockSpecial.EXPLOSIVE -> Color(0xFFFB923C)
+                    race.feverRemainingSec > 0 -> Color(0xFFFFEA00)
+                    else -> ForgedGold
+                }
+                val mineLabel = when {
+                    critPrimed -> "⚡ CRIT! (${activeTargetBlock?.hp ?: 1}HP)"
+                    activeTargetBlock?.special == com.example.engine.BlockSpecial.EXPLOSIVE -> "💥 BLAST TNT!"
+                    activeTargetBlock != null -> "⛏ ${activeTargetBlock.kind.name} (${activeTargetBlock.hp}HP)"
+                    else -> strings.mineAction
+                }
                 OutlinedButton(
                     onClick = onMineTarget,
                     shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(
-                        1.8.dp,
-                        if (race.feverRemainingSec > 0) Color(0xFFFFEA00) else ForgedGold
+                        if (critPrimed) 2.2.dp else 1.8.dp,
+                        mineAccent
                     ),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = ObsidianCard.copy(alpha = 0.92f),
-                        contentColor = if (race.feverRemainingSec > 0) Color(0xFFFFEA00) else ForgedGold
+                        containerColor = if (critPrimed) Color(0xFFFFEA00).copy(alpha = 0.22f) else ObsidianCard.copy(alpha = 0.92f),
+                        contentColor = mineAccent
                     ),
                     contentPadding = PaddingValues(vertical = 13.dp, horizontal = 10.dp),
                     modifier = Modifier
-                        .weight(1.18f)
+                        .weight(1.24f)
                         .testTag("mine_button")
                 ) {
                     Icon(
@@ -712,7 +801,7 @@ fun GamePlayScreen(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = strings.mineAction,
+                        text = mineLabel,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

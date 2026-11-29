@@ -115,6 +115,14 @@ class MainActivity : ComponentActivity() {
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val highestMode = display?.supportedModes?.maxByOrNull { it.refreshRate }
+            if (highestMode != null) {
+                window.attributes = window.attributes.apply {
+                    preferredDisplayModeId = highestMode.modeId
+                }
+            }
+        }
         hideSystemBarsImmersively()
     }
 

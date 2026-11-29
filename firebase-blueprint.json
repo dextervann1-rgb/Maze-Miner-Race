@@ -98,6 +98,16 @@
         "upvotes", "createdAt", "updatedAt"
       ]
     },
+    "CommunitySeedVoter": {
+      "title": "Community Seed Voter Receipt",
+      "description": "Per-user vote receipt preventing duplicate upvotes on a Community Maze Seed.",
+      "type": "object",
+      "properties": {
+        "voterUid": { "type": "string" },
+        "votedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["voterUid", "votedAt"]
+    },
     "DailyRankedGhostEntry": {
       "title": "Daily Ranked Ghost Entry",
       "description": "SHA-256 verified Daily Ranked run containing compact deterministic Ghost Racer frame telemetry for asynchronous holographic racing.",
@@ -159,6 +169,10 @@
     "/community_seeds/{seedId}": {
       "schema": { "$ref": "#/entities/CommunityMazeSeed" },
       "description": "Public shareable community maze seeds catalog with play counters and upvotes."
+    },
+    "/community_seeds/{seedId}/voters/{voterId}": {
+      "schema": { "$ref": "#/entities/CommunitySeedVoter" },
+      "description": "1-vote-per-user registry enforced atomically during community seed upvotes."
     },
     "/daily_ranked/{dateKey}/entries/{userId}": {
       "schema": { "$ref": "#/entities/DailyRankedGhostEntry" },

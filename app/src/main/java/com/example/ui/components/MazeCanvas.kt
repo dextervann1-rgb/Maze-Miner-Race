@@ -153,14 +153,24 @@ fun MazeCanvas(
     var isHitstopFrozen by remember { mutableStateOf(false) }
     var frozenRivalX by remember { mutableFloatStateOf(race.rivalPos.x.toFloat()) }
     var frozenRivalY by remember { mutableFloatStateOf(race.rivalPos.y.toFloat()) }
+    var critClockMs by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    val activeCritEndMs = race.critWindowEndMs
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(activeCritEndMs) {
         var lastNanos = 0L
         while (true) {
             withFrameNanos { nowNanos ->
                 if (lastNanos != 0L) {
                     val deltaMs = ((nowNanos - lastNanos) / 1_000_000f).coerceIn(0f, 50f)
                     isHitstopFrozen = juice.update(deltaMs)
+                }
+                if (activeCritEndMs > 0L) {
+                    val nowMs = System.currentTimeMillis()
+                    if (nowMs <= activeCritEndMs + 120L) {
+                        critClockMs = nowMs
+                    } else if (critClockMs != 0L) {
+                        critClockMs = 0L
+                    }
                 }
                 lastNanos = nowNanos
             }
@@ -434,26 +444,30 @@ fun MazeCanvas(
                 .pointerInput(race.seed, race.status) {
                     var totalDx = 0f
                     var totalDy = 0f
-                    var fired = false
+                    var lastStepMs = 0L
                     detectDragGestures(
                         onDragStart = {
                             totalDx = 0f
                             totalDy = 0f
-                            fired = false
+                            lastStepMs = 0L
                         },
                         onDrag = { change, dragAmount ->
                             change.consume()
-                            if (fired) return@detectDragGestures
                             totalDx += dragAmount.x
                             totalDy += dragAmount.y
-                            val threshold = 42f
-                            if (abs(totalDx) >= threshold || abs(totalDy) >= threshold) {
-                                fired = true
+                            val threshold = 34f
+                            val nowMs = System.currentTimeMillis()
+                            if ((abs(totalDx) >= threshold || abs(totalDy) >= threshold) &&
+                                (nowMs - lastStepMs >= 115L)
+                            ) {
+                                lastStepMs = nowMs
                                 if (abs(totalDx) > abs(totalDy)) {
                                     onSwipeDirection(if (totalDx > 0) 1 else -1, 0)
                                 } else {
                                     onSwipeDirection(0, if (totalDy > 0) 1 else -1)
                                 }
+                                totalDx = 0f
+                                totalDy = 0f
                             }
                         }
                     )
@@ -560,14 +574,63 @@ fun MazeCanvas(
                                 isRevealedHidden = block.special == BlockSpecial.HIDDEN,
                                 scratchPath = scratchPath
                             )
+                            // Interactive adjacent mineable rock affordance: corner reticle + segmented HP pips + TNT blast preview
+                            if (dist == 1 && inVision) {
+                                val isLockedBlocked = block.special == BlockSpecial.LOCKED && !race.hasKey
+                                val rimColor = when {
+                                    isLockedBlocked -> RivalCrimson
+                                    block.special == BlockSpecial.EXPLOSIVE -> VolcanicOrange
+                                    race.targetBlock?.x == gx && race.targetBlock.y == gy -> ForgedGold
+                                    else -> CrystalCyan.copy(alpha = 0.72f)
+                                }
+                                val bLen = inner * 0.20f
+                                val bStroke = (inner * 0.045f).coerceAtLeast(1.8f)
+                                // 4 crisp interactive corner brackets signaling immediate tap/swipe mineability
+                                drawLine(rimColor, Offset(left, top + bLen), Offset(left, top), bStroke, StrokeCap.Round)
+                                drawLine(rimColor, Offset(left, top), Offset(left + bLen, top), bStroke, StrokeCap.Round)
+                                drawLine(rimColor, Offset(left + inner - bLen, top), Offset(left + inner, top), bStroke, StrokeCap.Round)
+                                drawLine(rimColor, Offset(left + inner, top), Offset(left + inner, top + bLen), bStroke, StrokeCap.Round)
+                                drawLine(rimColor, Offset(left, top + inner - bLen), Offset(left, top + inner), bStroke, StrokeCap.Round)
+                                drawLine(rimColor, Offset(left, top + inner), Offset(left + bLen, top + inner), bStroke, StrokeCap.Round)
+                                drawLine(rimColor, Offset(left + inner - bLen, top + inner), Offset(left + inner, top + inner), bStroke, StrokeCap.Round)
+                                drawLine(rimColor, Offset(left + inner, top + inner - bLen), Offset(left + inner, top + inner), bStroke, StrokeCap.Round)
+
+                                // Segmented HP pips across top of adjacent rock so mining effort is 100% legible
+                                if (block.max > 1 && !isLockedBlocked) {
+                                    val pipCount = block.max.coerceAtMost(4)
+                                    val pipW = (inner * 0.64f) / pipCount
+                                    val pipGap = 2.5f
+                                    val startX = center.x - (inner * 0.32f)
+                                    val pipY = top + inner * 0.08f
+                                    for (p in 0 until pipCount) {
+                                        val filled = p < block.hp
+                                        drawRoundRect(
+                                            color = if (filled) ForgedGold else ObsidianDeep.copy(alpha = 0.75f),
+                                            topLeft = Offset(startX + p * pipW + pipGap / 2f, pipY),
+                                            size = Size((pipW - pipGap).coerceAtLeast(3f), (inner * 0.085f).coerceAtLeast(3.5f)),
+                                            cornerRadius = CornerRadius(2f, 2f)
+                                        )
+                                    }
+                                }
+
+                                // Tactical TNT blast cross-preview ring on adjacent explosive rocks
+                                if (block.special == BlockSpecial.EXPLOSIVE) {
+                                    drawCircle(
+                                        color = VolcanicOrange.copy(alpha = 0.36f * pulse),
+                                        radius = cellSize * 0.92f,
+                                        center = center,
+                                        style = Stroke(width = (cellSize * 0.04f).coerceAtLeast(2f))
+                                    )
+                                }
+                            }
                         } else if (inVision && dist == 1) {
                             // Subtle crystalline seam shimmer clue on adjacent hidden blocks
                             drawRoundRect(
-                                color = CrystalCyan.copy(alpha = 0.18f * pulse),
+                                color = CrystalCyan.copy(alpha = 0.24f * pulse),
                                 topLeft = topLeft,
                                 size = rectSize,
                                 cornerRadius = tileCorner,
-                                style = Stroke(width = 2f)
+                                style = Stroke(width = 2.2f)
                             )
                         }
                     } else {
@@ -811,6 +874,33 @@ fun MazeCanvas(
                         style = Stroke(width = (cellSize * 0.065f).coerceAtLeast(2.5f))
                     )
                 }
+            }
+
+            // Interactive Precision Crit Sweet-Spot Contracting Ring on struck multi-HP rock
+            val critTarget = race.critTargetPos
+            if (critTarget != null && race.critWindowEndMs > 0L && critClockMs > 0L && critClockMs <= race.critWindowEndMs) {
+                val ccx = originX + (critTarget.x - camX) * cellSize
+                val ccy = originY + (critTarget.y - camY) * cellSize
+                val totalDuration = (race.critWindowEndMs - (race.critWindowStartMs - 220L)).coerceAtLeast(1L).toFloat()
+                val elapsed = (critClockMs - (race.critWindowStartMs - 220L)).coerceAtLeast(0L).toFloat()
+                val frac = (1f - (elapsed / totalDuration)).coerceIn(0f, 1f)
+                val inSweetSpot = critClockMs in race.critWindowStartMs..race.critWindowEndMs
+                val targetRadius = cellSize * 0.30f
+                val contractingRadius = cellSize * (0.26f + 0.36f * frac)
+                // Inner golden target ring
+                drawCircle(
+                    color = (if (inSweetSpot) Color(0xFFFFEA00) else ForgedGold).copy(alpha = if (inSweetSpot) 0.95f else 0.55f),
+                    radius = targetRadius,
+                    center = Offset(ccx, ccy),
+                    style = Stroke(width = (cellSize * if (inSweetSpot) 0.075f else 0.045f).coerceAtLeast(2.5f))
+                )
+                // Contracting timing ring (turns bright Emerald-Gold inside sweet-spot window!)
+                drawCircle(
+                    color = if (inSweetSpot) EmeraldGem else CrystalCyan.copy(alpha = 0.85f),
+                    radius = contractingRadius,
+                    center = Offset(ccx, ccy),
+                    style = Stroke(width = (cellSize * 0.055f).coerceAtLeast(2.2f))
+                )
             }
 
             // Smooth Spring-Interpolated Rival AI Armored Cyber-Driller (pauses cleanly during <=45ms Hitstop)
@@ -1240,7 +1330,7 @@ fun MazeCanvas(
             )
         }
 
-        // World-Space Animated Floating Score, Chain Blast & Fever Popups
+        // World-Space Animated Floating Score, Chain Blast, Precision Crit & Shortcut Popups
         val cellPxUi = (min(viewportWidthPx, viewportHeightPx) / race.viewSize.toFloat()).coerceAtLeast(1f)
         race.popups.forEachIndexed { idx, pop ->
             key(pop.id) {
@@ -1252,6 +1342,53 @@ fun MazeCanvas(
                     anchorX = screenX.coerceIn(68f, (viewportWidthPx - 68f).coerceAtLeast(68f)),
                     anchorY = screenY.coerceIn(190f, (viewportHeightPx - 140f).coerceAtLeast(190f))
                 )
+            }
+        }
+
+        // Off-Screen Strategic Objective Direction Pin (Always shows direction & tile distance to win!)
+        if (race.status == com.example.viewmodel.RaceStatus.PLAYING && viewportWidthPx > 200f && viewportHeightPx > 320f) {
+            val obj = race.nextPlayerObjective
+            val rawObjX = (viewportWidthPx / 2f) + (obj.x - camX) * cellPxUi
+            val rawObjY = (viewportHeightPx / 2f) + (obj.y - camY) * cellPxUi
+            val isOffScreen = rawObjX < 56f || rawObjX > viewportWidthPx - 56f ||
+                rawObjY < 210f || rawObjY > viewportHeightPx - 185f
+            if (isOffScreen) {
+                val objDist = abs(obj.x - race.playerPos.x) + abs(obj.y - race.playerPos.y)
+                val angle = atan2((obj.y - camY).toDouble(), (obj.x - camX).toDouble())
+                val arrow = when {
+                    angle > -PI / 8 && angle <= PI / 8 -> "→"
+                    angle > PI / 8 && angle <= 3 * PI / 8 -> "↘"
+                    angle > 3 * PI / 8 && angle <= 5 * PI / 8 -> "↓"
+                    angle > 5 * PI / 8 && angle <= 7 * PI / 8 -> "↙"
+                    angle > -3 * PI / 8 && angle <= -PI / 8 -> "↗"
+                    angle > -5 * PI / 8 && angle <= -3 * PI / 8 -> "↑"
+                    angle > -7 * PI / 8 && angle <= -5 * PI / 8 -> "↖"
+                    else -> "←"
+                }
+                val edgePadX = 64f
+                val minY = 235f
+                val maxY = (viewportHeightPx - 210f).coerceAtLeast(minY + 10f)
+                val centerY = (minY + maxY) / 2f
+                val rx = ((viewportWidthPx / 2f) - edgePadX).coerceAtLeast(40f)
+                val ry = ((maxY - minY) / 2f).coerceAtLeast(40f)
+                val pinX = (viewportWidthPx / 2f + cos(angle).toFloat() * rx).coerceIn(edgePadX, viewportWidthPx - edgePadX)
+                val pinY = (centerY + sin(angle).toFloat() * ry).coerceIn(minY, maxY)
+                val pinAccent = if (race.portalUnlocked) EmeraldGem else ForgedGold
+                val pinLabel = if (race.portalUnlocked) "🏁 $objDist $arrow" else "⚡ $objDist $arrow"
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset((pinX - 38f).roundToInt(), (pinY - 14f).roundToInt()) }
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(ObsidianDeep.copy(alpha = 0.88f))
+                        .border(1.4.dp, pinAccent, RoundedCornerShape(999.dp))
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = pinLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                        color = pinAccent
+                    )
+                }
             }
         }
     }

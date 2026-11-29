@@ -645,14 +645,29 @@ class CloudRepository(
     suspend fun upvoteCommunitySeed(seedId: String): Result<Unit> {
         val path = "community_seeds/$seedId"
         return try {
-            requireUserId()
+            val uid = requireUserId()
             require(seedId.isNotBlank()) { "Seed ID cannot be blank" }
-            db.collection("community_seeds").document(seedId).update(
-                mapOf(
-                    "upvotes" to FieldValue.increment(1L),
-                    "updatedAt" to FieldValue.serverTimestamp()
+            val seedRef = db.collection("community_seeds").document(seedId)
+            val voterRef = seedRef.collection("voters").document(uid)
+            db.runTransaction { tx ->
+                if (tx.get(voterRef).exists()) {
+                    throw IllegalStateException("You already upvoted this maze seed.")
+                }
+                tx.set(
+                    voterRef,
+                    mapOf(
+                        "voterUid" to uid,
+                        "votedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+                tx.update(
+                    seedRef,
+                    mapOf(
+                        "upvotes" to FieldValue.increment(1L),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

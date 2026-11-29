@@ -153,6 +153,11 @@ data class LiveRaceState(
     val surgeCooldownTicks: Int = 0,
     val surgePulseTick: Long = 0L,
     val overdriveActive: Boolean = false,
+    val critTargetPos: GridPos? = null,
+    val critWindowStartMs: Long = 0L,
+    val critWindowEndMs: Long = 0L,
+    val critStreak: Int = 0,
+    val shortcutsCarved: Int = 0,
     val unlockedAbilities: Set<MinerAbility> = setOf(MinerAbility.QUICK_STEP),
     val newlyUnlockedAbility: MinerAbility? = null,
     val score: Int = 0,
@@ -843,6 +848,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             finishPos = finishPos
         ).coerceAtLeast(1)
 
+        // Compute a brief opening tactical sightline (first 7 corridor steps toward next objective)
+        // so the player immediately sees the maze layout and can choose corridor vs. shortcut breach.
+        val openingObjective = generated.checkpoints.minByOrNull {
+            abs(it.x - START_X) + abs(it.y - START_Y)
+        } ?: finishPos
+        val openingSightline = (MazeGenerator.bfsPath(
+            blocks = generated.blocks,
+            sx = START_X,
+            sy = START_Y,
+            tx = openingObjective.x,
+            ty = openingObjective.y,
+            allowMine = false,
+            boardSize = generated.boardSize
+        ) ?: emptyList()).take(7)
+
         val live = LiveRaceState(
             seed = seed,
             difficulty = difficulty,
@@ -864,6 +884,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             lavaPuddles = lavaPuddles,
             sandDrifts = sandDrifts,
             explored = initialExplored,
+            hintPath = openingSightline,
             timer = startTimer,
             activePower = if (startShield) PowerupType.SHIELD else null,
             powerUntilTick = if (startShield) 15 else -1,
@@ -890,6 +911,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 seedInput = if (campaignLevel == null && abyssalFloor == null) seed else it.seedInput,
                 liveRace = live
             )
+        }
+
+        // Fade out the brief opening sightline after 2.6s (without touching active Sonar paths)
+        if (openingSightline.isNotEmpty()) {
+            viewModelScope.launch {
+                delay(2600L)
+                _uiState.update { cur ->
+                    val current = cur.liveRace ?: return@update cur
+                    if (!current.sonarActive && current.seed == seed) {
+                        cur.copy(liveRace = current.copy(hintPath = emptyList()))
+                    } else {
+                        cur
+                    }
+                }
+            }
         }
 
         // Load saved ghost trail & optional remote session asynchronously
@@ -1461,7 +1497,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val block = lr.blocks[key]
             if (block != null) {
                 if (block.special == BlockSpecial.HIDDEN && key !in lr.hiddenRevealed) {
-                    fx.playStep()
                     _uiState.update {
                         it.copy(
                             liveRace = lr.copy(
@@ -1472,42 +1507,90 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                     showToast(currentStrings().toastHiddenRevealed)
+                    mineAt(GridPos(x, y), autoAdvance = true)
                     return
                 }
                 _uiState.update { it.copy(liveRace = lr.copy(facingDir = GridPos(dx, dy))) }
-                mineAt(GridPos(x, y))
+                mineAt(GridPos(x, y), autoAdvance = true)
             } else {
                 tryMove(dx, dy)
             }
         } else if (dist == 0) {
             mineTarget()
         } else {
-            // Intelligent multi-tile corridor pathfinder (up to 12 smooth steps along explored open path)
+            // Intelligent multi-tile corridor pathfinder:
+            // - Tap open explored tile -> smooth glide along open corridor
+            // - Tap explored rock block -> glide right up to it and strike it automatically!
             val tapKey = "$x,$y"
             val maxAutoSteps = if (lr.isPractice) 12 else 5
-            if (tapKey in lr.explored && !lr.blocks.containsKey(tapKey) && dist <= maxAutoSteps) {
-                val miniPath = MazeGenerator.bfsPath(
-                    blocks = lr.blocks,
-                    sx = lr.playerPos.x,
-                    sy = lr.playerPos.y,
-                    tx = x,
-                    ty = y,
-                    allowMine = false,
-                    boardSize = lr.boardSize
-                )
-                if (!miniPath.isNullOrEmpty() && miniPath.size <= maxAutoSteps) {
-                    autoStepJob = viewModelScope.launch {
-                        for (step in miniPath) {
-                            val current = _uiState.value.liveRace ?: break
-                            if (current.status != RaceStatus.PLAYING || current.paused) break
-                            val sdx = step.x - current.playerPos.x
-                            val sdy = step.y - current.playerPos.y
-                            if (abs(sdx) + abs(sdy) != 1) break
-                            tryMove(sdx, sdy)
-                            delay(82L)
+            if (tapKey in lr.explored && dist <= maxAutoSteps) {
+                val tappedBlock = lr.blocks[tapKey]
+                if (tappedBlock == null) {
+                    val miniPath = MazeGenerator.bfsPath(
+                        blocks = lr.blocks,
+                        sx = lr.playerPos.x,
+                        sy = lr.playerPos.y,
+                        tx = x,
+                        ty = y,
+                        allowMine = false,
+                        boardSize = lr.boardSize
+                    )
+                    if (!miniPath.isNullOrEmpty() && miniPath.size <= maxAutoSteps) {
+                        autoStepJob = viewModelScope.launch {
+                            for (step in miniPath) {
+                                val current = _uiState.value.liveRace ?: break
+                                if (current.status != RaceStatus.PLAYING || current.paused) break
+                                val sdx = step.x - current.playerPos.x
+                                val sdy = step.y - current.playerPos.y
+                                if (abs(sdx) + abs(sdy) != 1) break
+                                tryMove(sdx, sdy)
+                                delay(78L)
+                            }
                         }
+                        return
                     }
-                    return
+                } else {
+                    // Find closest adjacent open tile next to the tapped rock, walk there, and swing!
+                    val approachTile = listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)
+                        .map { (adx, ady) -> GridPos(x + adx, y + ady) }
+                        .filter {
+                            it.x in 0 until lr.boardSize &&
+                                it.y in 0 until lr.boardSize &&
+                                !lr.blocks.containsKey(it.key)
+                        }
+                        .mapNotNull { candidate ->
+                            MazeGenerator.bfsPath(
+                                blocks = lr.blocks,
+                                sx = lr.playerPos.x,
+                                sy = lr.playerPos.y,
+                                tx = candidate.x,
+                                ty = candidate.y,
+                                allowMine = false,
+                                boardSize = lr.boardSize
+                            )?.takeIf { it.size <= maxAutoSteps }
+                        }
+                        .minByOrNull { it.size }
+                    if (approachTile != null) {
+                        autoStepJob = viewModelScope.launch {
+                            for (step in approachTile) {
+                                val current = _uiState.value.liveRace ?: break
+                                if (current.status != RaceStatus.PLAYING || current.paused) break
+                                val sdx = step.x - current.playerPos.x
+                                val sdy = step.y - current.playerPos.y
+                                if (abs(sdx) + abs(sdy) != 1) break
+                                tryMove(sdx, sdy)
+                                delay(78L)
+                            }
+                            val arrived = _uiState.value.liveRace ?: return@launch
+                            if (arrived.status == RaceStatus.PLAYING && !arrived.paused &&
+                                abs(x - arrived.playerPos.x) + abs(y - arrived.playerPos.y) == 1 &&
+                                arrived.blocks.containsKey(tapKey)
+                            ) {
+                                mineAt(GridPos(x, y), autoAdvance = true)
+                            }
+                        }
+                        return
+                    }
                 }
             }
             val stepDx = if (abs(dx) >= abs(dy)) dx.coerceIn(-1, 1) else 0
@@ -1532,21 +1615,30 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val block = lr.blocks[nextKey]
 
         if (block != null) {
+            // Fluent interactive mining: swiping, dragging, or pressing D-pad into any adjacent rock
+            // immediately swings your pickaxe at it (revealing hidden walls on contact) and steps in on break!
             if (block.special == BlockSpecial.HIDDEN && nextKey !in lr.hiddenRevealed) {
-                fx.playStep()
                 _uiState.update {
                     it.copy(
                         liveRace = lr.copy(
                             hiddenRevealed = lr.hiddenRevealed + nextKey,
-                            targetBlock = GridPos(nx, ny)
+                            targetBlock = GridPos(nx, ny),
+                            facingDir = GridPos(dx, dy)
                         )
                     )
                 }
                 showToast(currentStrings().toastHiddenRevealed)
-                return
+            } else {
+                _uiState.update {
+                    it.copy(
+                        liveRace = lr.copy(
+                            targetBlock = GridPos(nx, ny),
+                            facingDir = GridPos(dx, dy)
+                        )
+                    )
+                }
             }
-            _uiState.update { it.copy(liveRace = lr.copy(targetBlock = GridPos(nx, ny))) }
-            showToast(currentStrings().toastBlocked)
+            mineAt(GridPos(nx, ny), autoAdvance = true)
             return
         }
 
@@ -1821,7 +1913,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             showToast(currentStrings().toastTapAdjacent)
             return
         }
-        mineAt(target)
+        mineAt(target, autoAdvance = true)
     }
 
     private fun findFirstAdjacentBlock(lr: LiveRaceState): GridPos? {
@@ -1841,7 +1933,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         return null
     }
 
-    private fun mineAt(target: GridPos) {
+    private fun mineAt(target: GridPos, autoAdvance: Boolean = false) {
         val lr = _uiState.value.liveRace ?: return
         if (lr.status != RaceStatus.PLAYING || lr.paused) return
         if (abs(target.x - lr.playerPos.x) + abs(target.y - lr.playerPos.y) != 1) {
@@ -1859,8 +1951,29 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (lr.stamina <= 0.0) {
             fx.playHazard()
+            showToast("⚡ Out of stamina! Glide along open floor to recover.")
             return
         }
+
+        // Precision Crit Strike check (Practice/Expedition/Quick-Play/Abyssal/PvP):
+        // Striking a fractured rock inside the glowing golden sweet-spot window (220ms..720ms)
+        // rewards timing mastery with +1 Bonus DMG, 50% Stamina refund, +25 Score, and +14 Fever!
+        val nowMs = System.currentTimeMillis()
+        val landedPrecisionCrit = lr.isPractice &&
+            lr.critTargetPos == target &&
+            nowMs in lr.critWindowStartMs..lr.critWindowEndMs
+
+        // Measure pre-breach shortest open distance to next objective to detect true wall-breach shortcuts
+        val objectiveBefore = lr.nextPlayerObjective
+        val openDistBefore = MazeGenerator.bfsPath(
+            blocks = lr.blocks,
+            sx = lr.playerPos.x,
+            sy = lr.playerPos.y,
+            tx = objectiveBefore.x,
+            ty = objectiveBefore.y,
+            allowMine = false,
+            boardSize = lr.boardSize
+        )?.size
 
         recordedActions.add(ReplayAction.Mine(x = target.x, y = target.y, tick = lr.tickCount))
 
@@ -1868,6 +1981,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (lr.activePower == PowerupType.PICK) cost = ceil(cost / 2.0).toInt()
         if (lr.isPractice && profile.value.pickLevel > 0) {
             cost = max(1, ceil(cost * (1.0 - profile.value.pickLevel * 0.14)).toInt())
+        }
+        if (landedPrecisionCrit) {
+            cost = max(1, cost / 2)
         }
 
         var nextStamina = max(0.0, lr.stamina - cost)
@@ -1885,12 +2001,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (isOverdrive) {
             dmg += 1
         }
+        if (landedPrecisionCrit) {
+            dmg += 1
+        }
 
         val remainingHp = block.hp - dmg
         val nextCombo = lr.combo + 1
         val nextBestCombo = max(lr.bestCombo, nextCombo)
+        val nextCritStreak = if (landedPrecisionCrit) lr.critStreak + 1 else 0
         var nextScore = lr.score
         if (nextCombo > 2) nextScore += nextCombo
+        if (landedPrecisionCrit) {
+            nextScore += (25 + min(nextCritStreak * 5, 25)) * feverScoreMult
+        }
         var nextTimer = lr.timer
         var nextHasKey = lr.hasKey
         var nextBroken = lr.brokenCount
@@ -2060,6 +2183,54 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             fx.playMineHit(block.kind, nextCombo, remainingHp, block.max)
         }
 
+        // Precision Crit feedback & Fever surge
+        if (landedPrecisionCrit) {
+            if (lr.isPractice && nextFeverSec == 0) {
+                nextFeverCharge = (nextFeverCharge + 14).coerceAtMost(100)
+            }
+            newPopups.add(
+                nextPopup(
+                    target.x,
+                    target.y,
+                    if (nextCritStreak >= 2) "⚡ CRIT ×$nextCritStreak!" else "⚡ CRIT!",
+                    isPositive = true
+                )
+            )
+        }
+
+        // Tactical Shortcut Breach telemetry: reward carving walls that cut >= 3 tiles off the route!
+        var nextShortcutsCarved = lr.shortcutsCarved
+        if (remainingHp <= 0 && openDistBefore != null) {
+            val openDistAfter = MazeGenerator.bfsPath(
+                blocks = nextBlocks,
+                sx = lr.playerPos.x,
+                sy = lr.playerPos.y,
+                tx = objectiveBefore.x,
+                ty = objectiveBefore.y,
+                allowMine = false,
+                boardSize = lr.boardSize
+            )?.size
+            val tilesSaved = if (openDistAfter != null) openDistBefore - openDistAfter else 0
+            if (tilesSaved >= 3) {
+                nextShortcutsCarved++
+                if (lr.isPractice) {
+                    val shortcutBonus = (tilesSaved * 15) * feverScoreMult
+                    nextScore += shortcutBonus
+                    if (nextFeverSec == 0) {
+                        nextFeverCharge = (nextFeverCharge + 12).coerceAtMost(100)
+                    }
+                    newPopups.add(nextPopup(target.x, target.y, "✂️ CUT -$tilesSaved TILES! +$shortcutBonus", isPositive = true))
+                } else {
+                    newPopups.add(nextPopup(target.x, target.y, "✂️ SHORTCUT -$tilesSaved!", isPositive = true))
+                }
+            }
+        }
+
+        // Open a fresh Precision Sweet-Spot Window on surviving rocks (220ms..720ms)
+        val nextCritTarget = if (lr.isPractice && remainingHp > 0) target else null
+        val nextCritStart = if (nextCritTarget != null) nowMs + 220L else 0L
+        val nextCritEnd = if (nextCritTarget != null) nowMs + 720L else 0L
+
         // Ignite full 10-second Fever 5x Mode at 100% charge!
         var ignitedFeverNow = false
         if (lr.isPractice && nextFeverCharge >= 100 && nextFeverSec == 0) {
@@ -2075,9 +2246,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             fx.playFeverIgnite()
         }
         hitPulseSeq++
+        val moveDx = target.x - lr.playerPos.x
+        val moveDy = target.y - lr.playerPos.y
         recordedTickInputs.add(
             ReplayTickInput(
-                direction = MoveDir.fromDelta(target.x - lr.playerPos.x, target.y - lr.playerPos.y),
+                direction = MoveDir.fromDelta(moveDx, moveDy),
                 triggerTnt = didExplode
             )
         )
@@ -2091,8 +2264,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         val updatedRace = lr.copy(
             blocks = nextBlocks,
-            facingDir = GridPos(target.x - lr.playerPos.x, target.y - lr.playerPos.y),
+            facingDir = GridPos(moveDx, moveDy),
             targetBlock = if (remainingHp <= 0) null else target,
+            critTargetPos = nextCritTarget,
+            critWindowStartMs = nextCritStart,
+            critWindowEndMs = nextCritEnd,
+            critStreak = nextCritStreak,
+            shortcutsCarved = nextShortcutsCarved,
             hitPulseTick = hitPulseSeq,
             lastHitPos = target,
             lastHitKind = block.kind,
@@ -2118,6 +2296,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         syncSoundtrackContext(updatedRace, pausedOverride = false)
         _uiState.update { it.copy(liveRace = updatedRace) }
         if (newPopups.isNotEmpty()) schedulePopupCleanup(newPopups.map { it.id })
+
+        // Fluent Auto-Advance: when a player shatters a wall directly in front of them,
+        // seamlessly glide into the newly carved tile (if safe — never step blindly into hazards!).
+        if (autoAdvance &&
+            remainingHp <= 0 &&
+            !didExplode &&
+            key !in updatedRace.lavaPuddles &&
+            key !in updatedRace.traps &&
+            !updatedRace.blocks.containsKey(key)
+        ) {
+            tryMove(moveDx, moveDy)
+        }
     }
 
     private fun finishAsWin(race: LiveRaceState) {

@@ -291,13 +291,56 @@ test("Community Seeds: publish, public query alignment, upvote/play increment, a
   await assertSucceeds(bobDb.collection("community_seeds").where("visibility", "==", "PUBLIC").get());
   await assertFails(bobDb.collection("community_seeds").get());
 
-  // Bob can increment playsCount (+1) and upvotes (+1)
+  // Bob can increment playsCount (+1) and raise bestScore without touching upvotes
   await assertSucceeds(
     bobDb.collection("community_seeds").doc("seed_volcano_1").update({
       playsCount: 1,
-      upvotes: 1,
       bestScore: 5800,
       updatedAt: nowPast(3000),
+    })
+  );
+
+  // Direct upvote without atomic voters/{uid} receipt is strictly rejected
+  await assertFails(
+    bobDb.collection("community_seeds").doc("seed_volcano_1").update({
+      upvotes: 1,
+      updatedAt: nowPast(2800),
+    })
+  );
+
+  // Atomic batch creating voters/{bobUid} + incrementing upvotes by +1 succeeds
+  const voteBatch = bobDb.batch();
+  const seedRef = bobDb.collection("community_seeds").doc("seed_volcano_1");
+  const bobVoterRef = seedRef.collection("voters").doc(BOB_UID);
+  voteBatch.set(bobVoterRef, {
+    voterUid: BOB_UID,
+    votedAt: nowPast(2600),
+  });
+  voteBatch.update(seedRef, {
+    upvotes: 1,
+    updatedAt: nowPast(2600),
+  });
+  await assertSucceeds(voteBatch.commit());
+
+  // Duplicate upvote by Bob is rejected (voters/{bobUid} already exists)
+  await assertFails(
+    bobDb.collection("community_seeds").doc("seed_volcano_1").update({
+      upvotes: 2,
+      updatedAt: nowPast(2400),
+    })
+  );
+  await assertFails(
+    bobVoterRef.set({
+      voterUid: BOB_UID,
+      votedAt: nowPast(2300),
+    })
+  );
+
+  // Cross-user voter spoofing is rejected
+  await assertFails(
+    seedRef.collection("voters").doc(ALICE_UID).set({
+      voterUid: ALICE_UID,
+      votedAt: nowPast(2200),
     })
   );
 
