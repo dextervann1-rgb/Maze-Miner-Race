@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Maze Miner Race — a Kotlin and Jetpack Compose mining adventure available for acquisition." />
+  <title>Maze Miner Race — game handoff</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, sans-serif; background:#11100d; color:#fff8e8; }
+    body { margin:0; background:radial-gradient(circle at 80% 0%,#5b3515,#11100d 48%); }
+    main { max-width:1120px; margin:auto; padding:64px 24px; }
+    .eyebrow { color:#ffc857; letter-spacing:.16em; text-transform:uppercase; font-size:.78rem; font-weight:700; }
+    h1 { font-size:clamp(2.7rem,7vw,6rem); line-height:.92; max-width:800px; margin:18px 0; }
+    p { color:#dbcdb5; line-height:1.65; max-width:740px; }
+    a { color:#ffc857; }
+    .cta { display:inline-block; margin:14px 12px 34px 0; padding:13px 18px; border-radius:999px; background:#ffc857; color:#231607; text-decoration:none; font-weight:800; }
+    .cta.alt { background:transparent; color:#fff8e8; border:1px solid #765b31; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:16px; margin-top:28px; }
+    img { width:100%; aspect-ratio:16/10; object-fit:cover; border-radius:18px; border:1px solid #654a27; box-shadow:0 18px 45px #0008; }
+    .note { border-left:3px solid #ffc857; padding:12px 16px; background:#2b2115; border-radius:8px; color:#eadfcf; }
+    footer { margin-top:48px; color:#a9977d; font-size:.9rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="eyebrow">Android game · acquisition landing page</div>
+    <h1>Mine deeper. Race smarter.</h1>
+    <p>Maze Miner Race is a Kotlin and Jetpack Compose adventure combining maze navigation, mining, campaign progression, replay systems, persistence, and competitive service hooks. The repository is prepared for a studio or buyer to continue through production launch.</p>
+    <a class="cta" href="https://github.com/dextervann1-rgb/Maze-Miner-Race">View repository</a>
+    <a class="cta alt" href="/SALE_READINESS.md">Read handoff guide</a>
+    <div class="note"><strong>Sale/demo page:</strong> this Vercel site presents the native Android product; it does not host or promise a production APK. Play Console, signing, Firebase, billing, ads, legal review, and device QA remain launch steps.</div>
+    <section class="grid" aria-label="Game screenshots">
+      <img src="/store_assets/screenshot_1_gameplay.jpg" alt="Maze Miner Race gameplay" />
+      <img src="/store_assets/screenshot_2_volcanic.jpg" alt="Volcanic mining environment" />
+      <img src="/store_assets/screenshot_3_campaign_hub.jpg" alt="Campaign hub" />
+      <img src="/store_assets/screenshot_4_forge_vault.jpg" alt="Forge vault progression" />
+    </section>
+    <footer>See <a href="/SALE_READINESS.md">SALE_READINESS.md</a> in the repository for build, environment, and deployment details.</footer>
+  </main>
+</body>
+</html>

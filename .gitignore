@@ -18,3 +18,23 @@ local.properties
 debug.keystore
 *-debug.log
 
+# Release credentials and generated distribution artifacts
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+*.crt
+*.cer
+*.der
+*.aab
+*.apk
+*.apks
+*.zip
+google-services.json
+secrets.properties
+credentials*.json
+service-account*.json
+.env.*
+!.env.example

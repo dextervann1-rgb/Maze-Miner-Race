@@ -1,0 +1,4 @@
+#!/bin/sh
+# Compatibility entry point for the Android project wrapper.
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec "$SCRIPT_DIR/../gradlew" "$@"
