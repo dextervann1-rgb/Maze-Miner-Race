@@ -338,8 +338,8 @@ fun HowToPlayGuideOverlay(
                                 title = "Earned Mastery Forge Tiers",
                                 bullets = listOf(
                                     "Upgrades are genuinely earned—each tier (Tempered → Forged → Obsidian → Mythril → Apex) requires both Gems AND career milestones (Race Wins, Campaign Stars & Blocks Broken).",
-                                    "Forge boosts apply across all 20 Expedition Levels & 5 Instant Play Boards (15×15 to 29×29).",
-                                    "Build a 7-Win Streak to trigger the +500 💎 Milestone Jackpot, plus claim your Daily Chest, Skill Vault, and Quests."
+                                    "Forge boosts and 9 unlockable Miner Abilities apply across all 32 Expedition Levels (6 Acts) & 5 Instant Play Boards (15×15 to 29×29).",
+                                    "Chain Overclock victories (1.5× → 2.0× → 2.5× 💎), build a 7-Win Streak (+500 💎 Jackpot), and claim your Daily Chest, Skill Vault, and Triple Crown Challenges."
                                 )
                             )
                             GuideCard(

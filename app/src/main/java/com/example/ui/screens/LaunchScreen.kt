@@ -464,7 +464,7 @@ fun LaunchScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Secondary Action Row: All 20 Levels & Abilities Hub + Daily Verified 21x21 Race
+            // Secondary Action Row: All 32 Levels & Abilities Hub + Daily Verified 21x21 Race
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -490,7 +490,7 @@ fun LaunchScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "20 Levels & Boards",
+                        text = "32 Levels & Boards",
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

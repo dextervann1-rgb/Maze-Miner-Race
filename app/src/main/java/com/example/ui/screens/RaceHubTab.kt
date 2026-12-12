@@ -109,11 +109,15 @@ fun RaceHubTab(
     }
     val unlockedAbilities = remember(clearedIds) { CampaignCatalog.unlockedAbilities(clearedIds) }
     val totalStars = remember(campaignProgress) { campaignProgress.sumOf { it.stars } }
-    // null = show ALL 20 progressive levels across all 4 board sizes
+    // null = show ALL 32 progressive levels across all 5 board sizes (15x15..29x29)
     var selectedBoardFilter by remember { mutableStateOf<BoardArchetype?>(null) }
-    val visibleLevels = remember(selectedBoardFilter) {
-        if (selectedBoardFilter == null) CampaignCatalog.levels
-        else CampaignCatalog.levels.filter { it.archetype == selectedBoardFilter }
+    var bossOnlyFilter by remember { mutableStateOf(false) }
+    val visibleLevels = remember(selectedBoardFilter, bossOnlyFilter) {
+        when {
+            bossOnlyFilter -> CampaignCatalog.levels.filter { it.isBossStage }
+            selectedBoardFilter == null -> CampaignCatalog.levels
+            else -> CampaignCatalog.levels.filter { it.archetype == selectedBoardFilter }
+        }
     }
 
     LazyColumn(
@@ -389,7 +393,7 @@ fun RaceHubTab(
             }
         }
 
-        // 20-Level Multi-Board Progressive Expedition Campaign Section
+        // 32-Level 6-Act Multi-Board Progressive Expedition Campaign Section
         item {
             Surface(
                 shape = RoundedCornerShape(20.dp),
@@ -423,7 +427,7 @@ fun RaceHubTab(
                                     color = TextPrimary
                                 )
                                 Text(
-                                    text = "${CampaignCatalog.TOTAL_LEVELS} Progressive Levels • 4 Board Sizes",
+                                    text = "${CampaignCatalog.TOTAL_LEVELS} Levels • 6 Acts • 5 Boards (15×15–29×29)",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = TextMuted
                                 )
@@ -454,34 +458,23 @@ fun RaceHubTab(
                         }
                     }
 
-                    // Board Filter Chips: All (20) + 15x15 / 19x19 / 21x21 / 25x25
-                    Row(
+                    // Scrollable Filter Chips: All (32), Boss Stages, and all 5 Board Sizes
+                    LazyRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        FilterChip(
-                            selected = selectedBoardFilter == null,
-                            onClick = { selectedBoardFilter = null },
-                            label = { Text("All (20)", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = EmeraldGem,
-                                selectedLabelColor = ObsidianDeep,
-                                containerColor = ObsidianDeep,
-                                labelColor = TextSecondary
-                            ),
-                            modifier = Modifier.testTag("campaign_filter_all")
-                        )
-                        BoardArchetype.entries.forEach { arch ->
-                            val selected = arch == selectedBoardFilter
+                        item {
                             FilterChip(
-                                selected = selected,
-                                onClick = { selectedBoardFilter = arch },
+                                selected = selectedBoardFilter == null && !bossOnlyFilter,
+                                onClick = {
+                                    selectedBoardFilter = null
+                                    bossOnlyFilter = false
+                                },
                                 label = {
                                     Text(
-                                        text = "${arch.size}×${arch.size}",
+                                        "All (${CampaignCatalog.TOTAL_LEVELS})",
                                         style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        maxLines = 1
                                     )
                                 },
                                 colors = FilterChipDefaults.filterChipColors(
@@ -490,9 +483,54 @@ fun RaceHubTab(
                                     containerColor = ObsidianDeep,
                                     labelColor = TextSecondary
                                 ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("campaign_act_${arch.size}")
+                                modifier = Modifier.testTag("campaign_filter_all")
+                            )
+                        }
+                        item {
+                            FilterChip(
+                                selected = bossOnlyFilter,
+                                onClick = {
+                                    bossOnlyFilter = true
+                                    selectedBoardFilter = null
+                                },
+                                label = {
+                                    Text(
+                                        "👑 Bosses",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ForgedGold,
+                                    selectedLabelColor = ObsidianDeep,
+                                    containerColor = ObsidianDeep,
+                                    labelColor = ForgedGold
+                                ),
+                                modifier = Modifier.testTag("campaign_filter_bosses")
+                            )
+                        }
+                        items(BoardArchetype.entries) { arch ->
+                            val selected = !bossOnlyFilter && arch == selectedBoardFilter
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    bossOnlyFilter = false
+                                    selectedBoardFilter = arch
+                                },
+                                label = {
+                                    Text(
+                                        text = "${arch.size}×${arch.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = EmeraldGem,
+                                    selectedLabelColor = ObsidianDeep,
+                                    containerColor = ObsidianDeep,
+                                    labelColor = TextSecondary
+                                ),
+                                modifier = Modifier.testTag("campaign_act_${arch.size}")
                             )
                         }
                     }
@@ -555,6 +593,20 @@ fun RaceHubTab(
                                     color = CrystalCyan,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
+                            }
+                            if (level.isBossStage) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = ForgedGold.copy(alpha = 0.22f),
+                                    border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.7f))
+                                ) {
+                                    Text(
+                                        text = "👑 BOSS",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = ForgedGold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
                             }
                             Text(
                                 text = level.title,

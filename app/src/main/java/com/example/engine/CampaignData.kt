@@ -60,6 +60,21 @@ enum class MinerAbility(
         displayName = "Master Drill Surge",
         shortEffect = "+1 permanent Pickaxe damage & +15s starting clock on all boards",
         unlockAfterLevel = 18
+    ),
+    PLASMA_SIPHON(
+        displayName = "Plasma Core Siphon",
+        shortEffect = "+30% ULTRA Core charge gain from Crits, Shortcuts, Beacons & Gems",
+        unlockAfterLevel = 22
+    ),
+    PHASE_TREADS(
+        displayName = "Phase-Lock Treads",
+        shortEffect = "Zero Arctic Ice slip & 50% Ruins trap stamina mitigation",
+        unlockAfterLevel = 26
+    ),
+    RIFT_RESONANCE(
+        displayName = "Rift Resonance Array",
+        shortEffect = "+6s Golden Rift duration, +15💎 Rift bonus & +10% Overclock yield",
+        unlockAfterLevel = 30
     )
 }
 
@@ -76,12 +91,13 @@ data class CampaignLevel(
     val twoStarScore: Int,
     val threeStarScore: Int,
     val firstClearGems: Int,
-    val unlocksAbility: MinerAbility? = null
+    val unlocksAbility: MinerAbility? = null,
+    val isBossStage: Boolean = false
 )
 
 object CampaignCatalog {
 
-    const val TOTAL_LEVELS: Int = 20
+    const val TOTAL_LEVELS: Int = 32
     const val MAX_STARS: Int = TOTAL_LEVELS * 3
 
     val levels: List<CampaignLevel> = listOf(
@@ -146,7 +162,7 @@ object CampaignCatalog {
         CampaignLevel(
             id = 5,
             title = "Ember Chute",
-            subtitle = "Act I Finale — unlocks Seismic Shockwave",
+            subtitle = "Act I Boss — unlocks Seismic Shockwave",
             seed = "campaign-05-emberchute",
             archetype = BoardArchetype.SPRINT_15,
             biome = Biome.VOLCANO,
@@ -156,7 +172,8 @@ object CampaignCatalog {
             twoStarScore = 470,
             threeStarScore = 560,
             firstClearGems = 55,
-            unlocksAbility = MinerAbility.SEISMIC_BLAST
+            unlocksAbility = MinerAbility.SEISMIC_BLAST,
+            isBossStage = true
         ),
 
         // Act II — Crystal Caverns (19×19) — Levels 6–10
@@ -219,7 +236,7 @@ object CampaignCatalog {
         CampaignLevel(
             id = 10,
             title = "Caldera Forge",
-            subtitle = "Act II Finale — unlocks Aegis Auto-Shield",
+            subtitle = "Act II Boss — unlocks Aegis Auto-Shield",
             seed = "campaign-10-caldera",
             archetype = BoardArchetype.CAVERN_19,
             biome = Biome.VOLCANO,
@@ -229,7 +246,8 @@ object CampaignCatalog {
             twoStarScore = 490,
             threeStarScore = 605,
             firstClearGems = 80,
-            unlocksAbility = MinerAbility.AEGIS_START
+            unlocksAbility = MinerAbility.AEGIS_START,
+            isBossStage = true
         ),
 
         // Act III — Classic Labyrinths (21×21 Canonical) — Levels 11–15
@@ -302,7 +320,8 @@ object CampaignCatalog {
             rival = RivalPersonality.VEX,
             twoStarScore = 510,
             threeStarScore = 630,
-            firstClearGems = 105
+            firstClearGems = 105,
+            isBossStage = true
         ),
 
         // Act IV — Abyssal Megamines (25×25) — Levels 16–20
@@ -366,7 +385,7 @@ object CampaignCatalog {
         CampaignLevel(
             id = 20,
             title = "Crown of the Deep",
-            subtitle = "Final 25×25 Volcanic Master Gauntlet",
+            subtitle = "Act IV Boss — 25×25 Volcanic Gauntlet",
             seed = "campaign-15-crown",
             archetype = BoardArchetype.ABYSSAL_25,
             biome = Biome.VOLCANO,
@@ -375,7 +394,187 @@ object CampaignCatalog {
             rival = RivalPersonality.VEX,
             twoStarScore = 600,
             threeStarScore = 760,
-            firstClearGems = 200
+            firstClearGems = 180,
+            isBossStage = true
+        ),
+
+        // Act V — Rival Boss Sanctums (25×25 Tactical Showdowns) — Levels 21–26
+        CampaignLevel(
+            id = 21,
+            title = "Moss's Relay Citadel",
+            subtitle = "TSP Beacon interception duel vs Moss",
+            seed = "campaign-21-moss-citadel",
+            archetype = BoardArchetype.ABYSSAL_25,
+            biome = Biome.RUINS,
+            modifier = Modifier.NORMAL,
+            difficulty = Difficulty.HARD,
+            rival = RivalPersonality.MOSS,
+            twoStarScore = 620,
+            threeStarScore = 780,
+            firstClearGems = 150
+        ),
+        CampaignLevel(
+            id = 22,
+            title = "Prism Reactor Shaft",
+            subtitle = "High-yield cavern — unlocks Plasma Siphon",
+            seed = "campaign-22-prism-reactor",
+            archetype = BoardArchetype.ABYSSAL_25,
+            biome = Biome.CAVERN,
+            modifier = Modifier.MINING_X2,
+            difficulty = Difficulty.HARD,
+            rival = RivalPersonality.GOLDIE,
+            twoStarScore = 640,
+            threeStarScore = 810,
+            firstClearGems = 160,
+            unlocksAbility = MinerAbility.PLASMA_SIPHON
+        ),
+        CampaignLevel(
+            id = 23,
+            title = "Rubble's Blast Quarry",
+            subtitle = "Volatile TNT corridors vs Rubble",
+            seed = "campaign-23-rubble-blast",
+            archetype = BoardArchetype.ABYSSAL_25,
+            biome = Biome.DESERT,
+            modifier = Modifier.HEAT_WAVE,
+            difficulty = Difficulty.HARD,
+            rival = RivalPersonality.RUBBLE,
+            twoStarScore = 650,
+            threeStarScore = 825,
+            firstClearGems = 165
+        ),
+        CampaignLevel(
+            id = 24,
+            title = "Goldie's Rift Sprint",
+            subtitle = "Rival Boss — Outrace Goldie for Golden Rifts",
+            seed = "campaign-24-goldie-sprint",
+            archetype = BoardArchetype.ABYSSAL_25,
+            biome = Biome.ICE,
+            modifier = Modifier.DOUBLE_GEMS,
+            difficulty = Difficulty.HARD,
+            rival = RivalPersonality.GOLDIE,
+            twoStarScore = 670,
+            threeStarScore = 850,
+            firstClearGems = 180,
+            isBossStage = true
+        ),
+        CampaignLevel(
+            id = 25,
+            title = "Blackout Catacombs",
+            subtitle = "No-Sonar darkness trial in deep Ruins",
+            seed = "campaign-25-blackout",
+            archetype = BoardArchetype.ABYSSAL_25,
+            biome = Biome.RUINS,
+            modifier = Modifier.DARKNESS,
+            difficulty = Difficulty.HARD,
+            rival = RivalPersonality.VEX,
+            twoStarScore = 685,
+            threeStarScore = 870,
+            firstClearGems = 185
+        ),
+        CampaignLevel(
+            id = 26,
+            title = "Absolute Zero Vault",
+            subtitle = "Act V Boss — unlocks Phase-Lock Treads",
+            seed = "campaign-26-absolute-zero",
+            archetype = BoardArchetype.ABYSSAL_25,
+            biome = Biome.ICE,
+            modifier = Modifier.NO_SONAR,
+            difficulty = Difficulty.HARD,
+            rival = RivalPersonality.VEX,
+            twoStarScore = 700,
+            threeStarScore = 890,
+            firstClearGems = 210,
+            unlocksAbility = MinerAbility.PHASE_TREADS,
+            isBossStage = true
+        ),
+
+        // Act VI — Grandmaster Apex Gauntlet (29×29 Grand Labyrinths) — Levels 27–32
+        CampaignLevel(
+            id = 27,
+            title = "Titan's Gorge",
+            subtitle = "First 29×29 Grand Labyrinth • 4 Beacons",
+            seed = "campaign-27-titans-gorge",
+            archetype = BoardArchetype.GRAND_29,
+            biome = Biome.DESERT,
+            modifier = Modifier.NORMAL,
+            difficulty = Difficulty.HARD,
+            rival = RivalPersonality.RUBBLE,
+            twoStarScore = 740,
+            threeStarScore = 940,
+            firstClearGems = 210
+        ),
+        CampaignLevel(
+            id = 28,
+            title = "Bioluminescent Depths",
+            subtitle = "29×29 Crystal megacircuit vs Goldie",
+            seed = "campaign-28-biolum-depths",
+            archetype = BoardArchetype.GRAND_29,
+            biome = Biome.CAVERN,
+            modifier = Modifier.DOUBLE_GEMS,
+            difficulty = Difficulty.HARD,
+            rival = RivalPersonality.GOLDIE,
+            twoStarScore = 760,
+            threeStarScore = 970,
+            firstClearGems = 225
+        ),
+        CampaignLevel(
+            id = 29,
+            title = "Cryo Leviathan",
+            subtitle = "29×29 Arctic endurance marathon",
+            seed = "campaign-29-cryo-leviathan",
+            archetype = BoardArchetype.GRAND_29,
+            biome = Biome.ICE,
+            modifier = Modifier.MINING_X2,
+            difficulty = Difficulty.HARD,
+            rival = RivalPersonality.MOSS,
+            twoStarScore = 780,
+            threeStarScore = 995,
+            firstClearGems = 240
+        ),
+        CampaignLevel(
+            id = 30,
+            title = "Rift Nexus Sanctum",
+            subtitle = "Grand Boss — unlocks Rift Resonance Array",
+            seed = "campaign-30-rift-nexus",
+            archetype = BoardArchetype.GRAND_29,
+            biome = Biome.RUINS,
+            modifier = Modifier.HEAT_WAVE,
+            difficulty = Difficulty.HARD,
+            rival = RivalPersonality.VEX,
+            twoStarScore = 810,
+            threeStarScore = 1040,
+            firstClearGems = 275,
+            unlocksAbility = MinerAbility.RIFT_RESONANCE,
+            isBossStage = true
+        ),
+        CampaignLevel(
+            id = 31,
+            title = "Eclipse Caldera",
+            subtitle = "29×29 Volcanic Darkness crucible",
+            seed = "campaign-31-eclipse-caldera",
+            archetype = BoardArchetype.GRAND_29,
+            biome = Biome.VOLCANO,
+            modifier = Modifier.DARKNESS,
+            difficulty = Difficulty.HARD,
+            rival = RivalPersonality.VEX,
+            twoStarScore = 840,
+            threeStarScore = 1080,
+            firstClearGems = 290
+        ),
+        CampaignLevel(
+            id = 32,
+            title = "Singularity Core",
+            subtitle = "Apex Finale — Ultimate 29×29 Grandmaster Trial",
+            seed = "campaign-32-singularity-core",
+            archetype = BoardArchetype.GRAND_29,
+            biome = Biome.VOLCANO,
+            modifier = Modifier.DOUBLE_GEMS,
+            difficulty = Difficulty.HARD,
+            rival = RivalPersonality.VEX,
+            twoStarScore = 900,
+            threeStarScore = 1150,
+            firstClearGems = 400,
+            isBossStage = true
         )
     )
 
@@ -393,6 +592,11 @@ object CampaignCatalog {
     fun nextRecommendedLevel(clearedLevelIds: Set<Int>): CampaignLevel {
         return levels.firstOrNull { it.id !in clearedLevelIds } ?: levels.last()
     }
+
+    fun nextLockedAbility(clearedLevelIds: Set<Int>): MinerAbility? {
+        val unlocked = unlockedAbilities(clearedLevelIds)
+        return MinerAbility.entries.firstOrNull { it !in unlocked }
+    }
 }
 
 /**
@@ -408,12 +612,23 @@ enum class MinerRank(
     CRYSTAL_HUNTER("Crystal Hunter", "TIER III", 30),
     ABYSSAL_VETERAN("Abyssal Veteran", "TIER IV", 55),
     OBSIDIAN_LEGEND("Obsidian Legend", "TIER V", 85),
-    GRANDMASTER_ARCHITECT("Grandmaster Architect", "APEX TIER", 120);
+    GRANDMASTER_ARCHITECT("Grandmaster Architect", "TIER VI", 120),
+    SOLAR_OVERLORD("Solar Overlord", "TIER VII", 185),
+    QUANTUM_SOVEREIGN("Quantum Sovereign", "APEX TIER", 260);
 
     companion object {
+        fun powerPoints(totalWins: Int, campaignStars: Int, forgeLevels: Int): Int {
+            return (totalWins * 4) + (campaignStars * 2) + (forgeLevels * 2)
+        }
+
         fun forProgress(totalWins: Int, campaignStars: Int, forgeLevels: Int): MinerRank {
-            val power = (totalWins * 4) + (campaignStars * 2) + (forgeLevels * 2)
+            val power = powerPoints(totalWins, campaignStars, forgeLevels)
             return entries.lastOrNull { power >= it.minPowerPoints } ?: BRONZE_PROSPECTOR
+        }
+
+        fun nextRank(current: MinerRank): MinerRank? {
+            val idx = entries.indexOf(current)
+            return entries.getOrNull(idx + 1)
         }
     }
 }

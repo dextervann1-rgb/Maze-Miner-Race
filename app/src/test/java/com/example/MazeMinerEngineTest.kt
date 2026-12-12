@@ -122,19 +122,25 @@ class MazeMinerEngineTest {
     }
 
     @Test
-    fun allTwentyProgressiveLevelsAndSixAbilitiesAreValid() {
-        assertEquals(20, CampaignCatalog.levels.size)
+    fun allThirtyTwoProgressiveLevelsAndNineAbilitiesAreValid() {
+        assertEquals(32, CampaignCatalog.levels.size)
         assertEquals(5, BoardArchetype.entries.size)
         val uniqueIds = CampaignCatalog.levels.map { it.id }.toSet()
-        assertEquals(20, uniqueIds.size)
+        assertEquals(32, uniqueIds.size)
+        assertEquals(32, CampaignCatalog.levels.map { it.seed }.toSet().size)
+        assertTrue("Campaign must include 29x29 Grand Labyrinth apex levels", CampaignCatalog.levels.any { it.archetype == BoardArchetype.GRAND_29 })
+        assertTrue("Campaign must include Boss stages", CampaignCatalog.levels.count { it.isBossStage } >= 6)
 
-        // Verify progressive ability unlocks across milestones
+        // Verify progressive ability unlocks across all 9 milestones
         assertEquals(1, CampaignCatalog.unlockedAbilities(emptySet()).size)
         assertEquals(2, CampaignCatalog.unlockedAbilities(setOf(1, 2)).size)
         assertEquals(3, CampaignCatalog.unlockedAbilities((1..5).toSet()).size)
         assertEquals(4, CampaignCatalog.unlockedAbilities((1..10).toSet()).size)
         assertEquals(5, CampaignCatalog.unlockedAbilities((1..14).toSet()).size)
         assertEquals(6, CampaignCatalog.unlockedAbilities((1..18).toSet()).size)
+        assertEquals(7, CampaignCatalog.unlockedAbilities((1..22).toSet()).size)
+        assertEquals(8, CampaignCatalog.unlockedAbilities((1..26).toSet()).size)
+        assertEquals(9, CampaignCatalog.unlockedAbilities((1..30).toSet()).size)
 
         CampaignCatalog.levels.forEach { level ->
             val generated = MazeGenerator.genMaze(level.seed, level.archetype.size, randomEndpoint = true)
@@ -197,7 +203,11 @@ class MazeMinerEngineTest {
         )
         assertEquals(
             com.example.engine.MinerRank.GRANDMASTER_ARCHITECT,
-            com.example.engine.MinerRank.forProgress(totalWins = 15, campaignStars = 45, forgeLevels = 20)
+            com.example.engine.MinerRank.forProgress(totalWins = 10, campaignStars = 30, forgeLevels = 12)
+        )
+        assertEquals(
+            com.example.engine.MinerRank.QUANTUM_SOVEREIGN,
+            com.example.engine.MinerRank.forProgress(totalWins = 25, campaignStars = 72, forgeLevels = 24)
         )
         assertEquals(5, Biome.entries.size)
         assertTrue(Biome.ICE.rule.slideChance > 0.0)
@@ -385,5 +395,160 @@ class MazeMinerEngineTest {
         }
         assertTrue(sawTripleCrown)
         assertTrue(current.all { it.completed })
+    }
+
+    @Test
+    fun weightedAStarChoosesDirtShortcutOverLongDetourAndRespectsLockedWalls() {
+        // 9x9 arena with real perimeter walls: open corridor wraps around y=7, while (2,1) is a 1-HP Dirt shortcut wall!
+        val blocks = HashMap<String, com.example.engine.BlockState>()
+        for (i in 0 until 9) {
+            blocks["$i,0"] = com.example.engine.BlockState(com.example.engine.BlockKind.IRON, hp = 3, max = 3)
+            blocks["$i,8"] = com.example.engine.BlockState(com.example.engine.BlockKind.IRON, hp = 3, max = 3)
+            blocks["0,$i"] = com.example.engine.BlockState(com.example.engine.BlockKind.IRON, hp = 3, max = 3)
+            blocks["8,$i"] = com.example.engine.BlockState(com.example.engine.BlockKind.IRON, hp = 3, max = 3)
+        }
+        for (y in 1..6) {
+            blocks["2,$y"] = com.example.engine.BlockState(com.example.engine.BlockKind.IRON, hp = 3, max = 3)
+        }
+        // Make (2,1) a soft 1-HP Dirt wall right between start (1,1) and goal (3,1)
+        blocks["2,1"] = com.example.engine.BlockState(com.example.engine.BlockKind.DIRT, hp = 1, max = 1)
+        // Detour goes down y=7 around the bottom (14 steps vs 2 steps via Dirt breach!)
+        val res = com.example.engine.TacticalAiEngine.weightedAStarPath(
+            blocks = blocks,
+            sx = 1,
+            sy = 1,
+            tx = 3,
+            ty = 1,
+            boardSize = 9,
+            profile = com.example.engine.PathingProfile(wallHpCost = 18, maxMineHp = 3, allowMine = true)
+        )
+        assertNotNull(res)
+        assertEquals("A* must carve straight through 1-HP Dirt shortcut (2 steps)", 2, res!!.steps.size)
+        assertEquals(com.example.engine.GridPos(2, 1), res.steps[0])
+        assertEquals(1, res.breachedWalls)
+
+        // Smart Sonar must flag this as a true shortcut saving >= 4 tiles
+        val smartSonar = com.example.engine.TacticalAiEngine.computeSmartSonarRoute(
+            blocks = blocks,
+            playerPos = com.example.engine.GridPos(1, 1),
+            objective = com.example.engine.GridPos(3, 1),
+            boardSize = 9,
+            hasKey = false,
+            isPractice = true
+        )
+        assertTrue("Smart Sonar should recommend shortcut", smartSonar.usesShortcut)
+        assertTrue("Smart Sonar should report >= 8 tiles saved", smartSonar.tilesSaved >= 8)
+
+        // Now lock (2,1): without a key, A* MUST respect the LOCKED wall and route around it!
+        blocks["2,1"] = com.example.engine.BlockState(
+            com.example.engine.BlockKind.DIRT,
+            hp = 1,
+            max = 1,
+            special = BlockSpecial.LOCKED
+        )
+        val lockedRes = com.example.engine.TacticalAiEngine.weightedAStarPath(
+            blocks = blocks,
+            sx = 1,
+            sy = 1,
+            tx = 3,
+            ty = 1,
+            boardSize = 9,
+            profile = com.example.engine.PathingProfile(wallHpCost = 18, maxMineHp = 3, allowMine = true, hasKey = false)
+        )
+        assertNotNull(lockedRes)
+        assertFalse("A* must never breach LOCKED wall without key", lockedRes!!.steps.contains(com.example.engine.GridPos(2, 1)))
+    }
+
+    @Test
+    fun optimalTspBeaconOrderBeatsNaiveGreedyRoute() {
+        // Start at (1,1), finish at (19,19).
+        // Beacon A at (1,5) is 4 away from start, Beacon B at (6,1) is 5 away.
+        // Visiting A first then B then Finish = 4 + 9 + 31 = 44
+        // Visiting B first then A then Finish = 5 + 9 + 32 = 46 -> A->B is strictly shorter!
+        val start = com.example.engine.GridPos(1, 1)
+        val bA = com.example.engine.GridPos(1, 5)
+        val bB = com.example.engine.GridPos(6, 1)
+        val finish = com.example.engine.GridPos(19, 19)
+        val order = com.example.engine.TacticalAiEngine.findOptimalBeaconOrder(
+            from = start,
+            uncapturedBeacons = listOf(bB, bA),
+            finishPos = finish
+        )
+        assertEquals(listOf(bA, bB), order)
+    }
+
+    @Test
+    fun rivalBrainDifferentiatesVexTntBreachFromGoldieRiftHunt() {
+        // Place an EXPLOSIVE 1-HP wall directly between Vex (1,1) and Finish (3,1) with a long corridor around
+        val blocks = HashMap<String, com.example.engine.BlockState>()
+        for (y in 1..6) {
+            blocks["2,$y"] = com.example.engine.BlockState(com.example.engine.BlockKind.IRON, hp = 3, max = 3)
+        }
+        blocks["2,1"] = com.example.engine.BlockState(
+            com.example.engine.BlockKind.DIRT,
+            hp = 1,
+            max = 1,
+            special = BlockSpecial.EXPLOSIVE
+        )
+
+        val vexDecision = com.example.engine.TacticalAiEngine.decideRivalAction(
+            personality = com.example.engine.RivalPersonality.VEX,
+            rivalPos = com.example.engine.GridPos(1, 1),
+            playerPos = com.example.engine.GridPos(7, 7),
+            finishPos = com.example.engine.GridPos(3, 1),
+            remainingRivalBeacons = emptyList(),
+            remainingPlayerBeacons = emptyList(),
+            blocks = blocks,
+            gems = emptySet(),
+            activeGoldenRift = null,
+            lavaPuddles = emptySet(),
+            traps = emptySet(),
+            sandDrifts = emptySet(),
+            boardSize = 9,
+            isPractice = true,
+            overclockTier = 1,
+            rng = { 0.25 }
+        )
+        assertTrue("Vex must detonate the TNT shortcut wall", vexDecision is com.example.engine.RivalDecision.DetonateTnt)
+        assertEquals("TNT BLAST", vexDecision.intentLabel)
+
+        // Goldie in an open corridor with a Golden Rift 3 steps south must actively hunt the Rift!
+        val rift = com.example.engine.GoldenRiftEvent(pos = com.example.engine.GridPos(1, 4), remainingSec = 14)
+        val goldieDecision = com.example.engine.TacticalAiEngine.decideRivalAction(
+            personality = com.example.engine.RivalPersonality.GOLDIE,
+            rivalPos = com.example.engine.GridPos(1, 1),
+            playerPos = com.example.engine.GridPos(7, 7),
+            finishPos = com.example.engine.GridPos(7, 1),
+            remainingRivalBeacons = emptyList(),
+            remainingPlayerBeacons = emptyList(),
+            blocks = emptyMap(),
+            gems = emptySet(),
+            activeGoldenRift = rift,
+            lavaPuddles = emptySet(),
+            traps = emptySet(),
+            sandDrifts = emptySet(),
+            boardSize = 9,
+            isPractice = true,
+            overclockTier = 0,
+            rng = { 0.9 } // no burst, single step
+        )
+        assertTrue("Goldie must move toward Golden Rift", goldieDecision is com.example.engine.RivalDecision.MoveStep)
+        assertEquals(com.example.engine.GridPos(1, 2), (goldieDecision as com.example.engine.RivalDecision.MoveStep).to)
+        assertEquals("RIFT HUNT", goldieDecision.intentLabel)
+    }
+
+    @Test
+    fun overclockChainEscalatesThroughThreeTiers() {
+        val t1 = com.example.engine.OverclockChain.specFor(1)
+        val t2 = com.example.engine.OverclockChain.specFor(2)
+        val t3 = com.example.engine.OverclockChain.specFor(3)
+        assertEquals(1.5f, t1.gemMultiplier, 0.001f)
+        assertEquals(2.0f, t2.gemMultiplier, 0.001f)
+        assertEquals(2.5f, t3.gemMultiplier, 0.001f)
+        assertTrue(t3.aiSpeedScalar > t2.aiSpeedScalar && t2.aiSpeedScalar > t1.aiSpeedScalar)
+        assertEquals(1, com.example.engine.OverclockChain.nextTierAfterWin(0))
+        assertEquals(2, com.example.engine.OverclockChain.nextTierAfterWin(1))
+        assertEquals(3, com.example.engine.OverclockChain.nextTierAfterWin(2))
+        assertEquals(3, com.example.engine.OverclockChain.nextTierAfterWin(3))
     }
 }

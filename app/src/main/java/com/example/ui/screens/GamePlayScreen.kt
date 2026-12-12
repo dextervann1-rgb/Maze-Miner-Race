@@ -79,7 +79,10 @@ import com.example.engine.CampaignCatalog
 import com.example.engine.ENGINE_VERSION
 import com.example.engine.GauntletStep
 import com.example.engine.MazeGenerator
+import com.example.engine.MinerRank
+import com.example.engine.OverclockChain
 import com.example.engine.PowerupType
+import com.example.engine.UpgradeType
 import com.example.engine.VerificationSource
 import com.example.i18n.AppStrings
 import com.example.i18n.LocalizedStrings
@@ -209,9 +212,10 @@ fun GamePlayScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                            val ocSpec = OverclockChain.specFor(race.overclockTier)
                             val titleText = when {
                                 race.isGauntlet -> "⛏️ FIRST-RUN GAUNTLET • 15×15"
-                                race.isOverclocked -> "⚡ OVERCLOCK 1.5× • ${race.biome.wireName} (${race.boardSize}×${race.boardSize})"
+                                race.overclockTier > 0 -> "${ocSpec.badge} • ${race.biome.wireName} (${race.boardSize}×${race.boardSize})"
                                 race.abyssalFloor != null -> "🕳️ ABYSSAL FLOOR ${race.abyssalFloor} • ${race.biome.wireName} (${race.boardSize}×${race.boardSize})"
                                 race.pvpRoomCode != null -> "⚡ PVP ${race.pvpRoomCode} • ${race.biome.wireName}"
                                 race.ghostRacerName != null -> "👻 DAILY vs ${race.ghostRacerName} • ${race.biome.wireName}"
@@ -222,7 +226,7 @@ fun GamePlayScreen(
                                 text = titleText,
                                 style = MaterialTheme.typography.labelLarge,
                                 color = when {
-                                    race.isGauntlet -> ForgedGold
+                                    race.isGauntlet || race.overclockTier > 0 -> ForgedGold
                                     race.abyssalFloor != null -> CrystalCyan
                                     race.pvpRoomCode != null || race.ghostRacerName != null -> CrystalCyan
                                     else -> TextPrimary
@@ -248,10 +252,10 @@ fun GamePlayScreen(
                                 race.isGauntlet -> "🎓 TRAINING"
                                 race.pvpOpponentName != null -> "⚔️ ${race.pvpOpponentName}"
                                 race.ghostRacerName != null -> "👻 ${race.ghostRacerName}"
-                                else -> "🤖 ${race.rivalPersonality.wireName}"
+                                else -> "🤖 ${race.rivalPersonality.wireName} [${race.rivalIntentLabel}]"
                             }
                             Text(
-                                text = "$rivalDisplay  •  $raceStatusLabel  •  $beaconSummary",
+                                text = "$rivalDisplay • $raceStatusLabel • $beaconSummary",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (race.isGauntlet) ForgedGold else if (lead2Delta >= 0) EmeraldGem else RivalCrimson,
                                 maxLines = 1,
@@ -1448,8 +1452,15 @@ private fun PostRunModal(
                                 val chSuffix = if (doneCh == race.runChallenges.size) " 🏆 TRIPLE CROWN" else ""
                                 BreakdownRow("Run Challenges", "$doneCh/${race.runChallenges.size} (+${race.challengeGemsEarned} 💎)$chSuffix")
                             }
-                            if (race.riftsClaimed > 0) {
-                                BreakdownRow("Golden Rifts Claimed", "${race.riftsClaimed} ✨")
+                            if (race.riftsClaimed > 0 || race.rivalRiftsStolen > 0) {
+                                BreakdownRow(
+                                    "Golden Rifts (You / Rival)",
+                                    "${race.riftsClaimed} ✨ / ${race.rivalRiftsStolen} 🤖"
+                                )
+                            }
+                            if (race.overclockTier > 0) {
+                                val spec = OverclockChain.specFor(race.overclockTier)
+                                BreakdownRow("Overclock Tier", "${spec.badge} (${String.format("%.1f", race.abyssalGemMultiplier)}× 💎)")
                             }
                             if (isWin && profile.streak > 1) {
                                 val pct = (profile.streak.coerceAtMost(5) * 10)
@@ -1460,6 +1471,39 @@ private fun PostRunModal(
                             BreakdownRow("Time / Maze Explored", "${breakdown.elapsedTicks}s / ${breakdown.cellsExplored} ($exploredPct%)")
                             BreakdownRow("Board / Biome", "${race.boardSize}×${race.boardSize} • ${race.biome.wireName}")
                         }
+                    }
+
+                    // Next Concrete Career Milestone Strip (drives "one more run" loop clarity)
+                    val nextUpgradeGoal = UpgradeType.entries
+                        .filter { profile.levelFor(it) < it.maxLevel }
+                        .minByOrNull { it.costForNextLevel(profile.levelFor(it)) }
+                    val milestoneText = when {
+                        nextCampaignLevel?.unlocksAbility != null ->
+                            "⚡ Next Unlock: Clear Lv.${nextCampaignLevel.id} for ${nextCampaignLevel.unlocksAbility.displayName}"
+                        nextUpgradeGoal != null -> {
+                            val lvl = profile.levelFor(nextUpgradeGoal)
+                            val cost = nextUpgradeGoal.costForNextLevel(lvl)
+                            val remainingGems = (cost - profile.gems).coerceAtLeast(0)
+                            val name = AppStrings.upgradeName(strings, nextUpgradeGoal)
+                            if (remainingGems == 0) "⚒️ Forge Ready: $name Lv.${lvl + 1} (${cost}💎)"
+                            else "⚒️ Next Forge: $remainingGems💎 away from $name Lv.${lvl + 1}"
+                        }
+                        else -> "👑 All Forge Gear Maxed • Push Singularity T3 Overclock!"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = CrystalCyan.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, CrystalCyan.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("postrun_next_milestone_banner")
+                    ) {
+                        Text(
+                            text = milestoneText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = CrystalCyan,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
                     }
                 }
 
@@ -1484,6 +1528,9 @@ private fun PostRunModal(
                 }
 
                 if (isWin && !race.isGauntlet && race.pvpRoomId == null) {
+                    val nextOcTier = OverclockChain.nextTierAfterWin(race.overclockTier)
+                    val nextOcSpec = OverclockChain.specFor(nextOcTier)
+                    val ocBonusPct = ((nextOcSpec.gemMultiplier - 1f) * 100f).roundToInt()
                     OutlinedButton(
                         onClick = onOverclockNextRace,
                         shape = RoundedCornerShape(14.dp),
@@ -1499,7 +1546,7 @@ private fun PostRunModal(
                         Icon(Icons.Filled.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "⚡ OVERCLOCK NEXT RUN (+50% 💎)",
+                            text = "${nextOcSpec.badge} (+${ocBonusPct}% 💎)",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black)
                         )
                     }

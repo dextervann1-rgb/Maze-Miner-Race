@@ -267,7 +267,7 @@ fun SettingsHubTab(
                     }
 
                     Text(
-                        text = "Carve tactical shortcuts through braided subterranean labyrinths in high-speed circuit races against adaptive BFS Cyber-Driller rivals and holographic 16-bit Ghost Racers. Sync Quadrant Relay Beacons to unseal randomized Finish Portals across 5 atmospheric biomes—Desert sand drifts, Arctic ice slides, Volcanic lava puddles, Bioluminescent caverns, and Arcane ruins. Master continuous thumb-glide mining, timed Precision Crit strikes, BFS Shortcut Breaches, Kinetic Surge dashes, Fever 5× & Chain TNT detonations across 20 Expedition levels, Endless Abyssal Depth, Live PvP Rooms, and 0-tolerance SHA-256 Daily Ranked competition.",
+                        text = "Carve tactical shortcuts through braided subterranean labyrinths in high-speed circuit races against Weighted A* + TSP Cyber-Driller rivals and holographic 16-bit Ghost Racers. Sync Quadrant Relay Beacons to unseal randomized Finish Portals across 5 atmospheric biomes—Desert sand drifts, Arctic ice slides, Volcanic lava puddles, Bioluminescent caverns, and Arcane ruins. Master continuous thumb-glide mining, timed Precision Crit strikes, ULTRA 3-Tile Plasma Beams, Golden Rift Vein showdowns, Smart-Sonar A* Shortcuts, and 3-Tier Overclock chains (1.5×→2.5×) across 32 Expedition levels (up to 29×29), 9 unlockable abilities, Endless Abyssal Depth, Live PvP Rooms, and 0-tolerance SHA-256 Daily Ranked competition.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -276,24 +276,24 @@ fun SettingsHubTab(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        BioFeatureChip("Precision Crits + Cuts", ForgedGold, Modifier.weight(1f))
-                        BioFeatureChip("20 Levels + Abyssal ∞", CrystalCyan, Modifier.weight(1f))
+                        BioFeatureChip("Weighted A* + TSP AI", ForgedGold, Modifier.weight(1f))
+                        BioFeatureChip("32 Levels • 29×29", CrystalCyan, Modifier.weight(1f))
                         BioFeatureChip("Fixed-Pt SHA-256", EmeraldGem, Modifier.weight(1f))
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        BioFeatureChip("16-Bit RLE Ghosts", CrystalCyan, Modifier.weight(1f))
-                        BioFeatureChip("Fever 5× + Chain TNT", ForgedGold, Modifier.weight(1f))
-                        BioFeatureChip("11 Languages + RTL", EmeraldGem, Modifier.weight(1f))
+                        BioFeatureChip("ULTRA Beam + Rifts", CrystalCyan, Modifier.weight(1f))
+                        BioFeatureChip("3-Tier Overclock", ForgedGold, Modifier.weight(1f))
+                        BioFeatureChip("9 Miner Abilities", EmeraldGem, Modifier.weight(1f))
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         BioFeatureChip("120Hz 2.5D Canvas", EmeraldGem, Modifier.weight(1f))
-                        BioFeatureChip("Adaptive Synth OST", ForgedGold, Modifier.weight(1f))
+                        BioFeatureChip("16-Bit RLE Ghosts", ForgedGold, Modifier.weight(1f))
                         BioFeatureChip("Zero-Trust Cloud", CrystalCyan, Modifier.weight(1f))
                     }
                 }

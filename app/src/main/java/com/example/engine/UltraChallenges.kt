@@ -54,6 +54,61 @@ data class ChallengeProgressUpdate(
     val justCompletedAllThree: Boolean
 )
 
+data class OverclockTierSpec(
+    val tier: Int,
+    val label: String,
+    val badge: String,
+    val gemMultiplier: Float,
+    val aiSpeedScalar: Float,
+    val bonusChallengeGems: Int,
+    val bonusChallengeScore: Int
+)
+
+object OverclockChain {
+    const val MAX_TIER = 3
+
+    fun specFor(tier: Int): OverclockTierSpec = when (tier.coerceIn(0, MAX_TIER)) {
+        1 -> OverclockTierSpec(
+            tier = 1,
+            label = "OVERCLOCK T1",
+            badge = "⚡ OVERCLOCK 1.5×",
+            gemMultiplier = 1.5f,
+            aiSpeedScalar = 1.18f,
+            bonusChallengeGems = 10,
+            bonusChallengeScore = 100
+        )
+        2 -> OverclockTierSpec(
+            tier = 2,
+            label = "HYPERCLOCK T2",
+            badge = "⚡ HYPERCLOCK 2.0×",
+            gemMultiplier = 2.0f,
+            aiSpeedScalar = 1.34f,
+            bonusChallengeGems = 20,
+            bonusChallengeScore = 220
+        )
+        3 -> OverclockTierSpec(
+            tier = 3,
+            label = "SINGULARITY T3",
+            badge = "⚡ SINGULARITY 2.5×",
+            gemMultiplier = 2.5f,
+            aiSpeedScalar = 1.50f,
+            bonusChallengeGems = 35,
+            bonusChallengeScore = 360
+        )
+        else -> OverclockTierSpec(
+            tier = 0,
+            label = "STANDARD",
+            badge = "",
+            gemMultiplier = 1.0f,
+            aiSpeedScalar = 1.0f,
+            bonusChallengeGems = 0,
+            bonusChallengeScore = 0
+        )
+    }
+
+    fun nextTierAfterWin(currentTier: Int): Int = (currentTier + 1).coerceIn(1, MAX_TIER)
+}
+
 object UltraChallengeFactory {
 
     /**
@@ -65,11 +120,15 @@ object UltraChallengeFactory {
         hasBeacons: Boolean,
         hasTnt: Boolean,
         gemCount: Int,
-        overclocked: Boolean = false
+        overclocked: Boolean = false,
+        overclockTier: Int = if (overclocked) 1 else 0
     ): List<RunChallenge> {
-        val rng = DeterministicRng.mulberry(DeterministicRng.fnv1aHash("$seed|ultra_challenges|$isPractice|$overclocked"))
-        val rewardBonus = if (overclocked) 10 else 0
-        val scoreBonus = if (overclocked) 100 else 0
+        val effectiveTier = overclockTier.coerceIn(0, OverclockChain.MAX_TIER)
+        val isOc = effectiveTier > 0 || overclocked
+        val spec = OverclockChain.specFor(if (effectiveTier > 0) effectiveTier else if (overclocked) 1 else 0)
+        val rng = DeterministicRng.mulberry(DeterministicRng.fnv1aHash("$seed|ultra_challenges|$isPractice|$isOc|$effectiveTier"))
+        val rewardBonus = spec.bonusChallengeGems
+        val scoreBonus = spec.bonusChallengeScore
 
         val pool = ArrayList<RunChallenge>()
         if (isPractice) {
@@ -79,7 +138,7 @@ object UltraChallengeFactory {
                     kind = ChallengeKind.PRECISION_CRITS,
                     icon = "⚡",
                     title = "Precision Crits",
-                    target = if (overclocked) 3 else 2,
+                    target = if (effectiveTier >= 2) 4 else if (isOc) 3 else 2,
                     rewardGems = 18 + rewardBonus,
                     rewardScore = 180 + scoreBonus
                 )

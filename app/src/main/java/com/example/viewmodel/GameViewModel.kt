@@ -56,8 +56,11 @@ import com.example.engine.START_X
 import com.example.engine.START_Y
 import com.example.engine.ChallengeKind
 import com.example.engine.GoldenRiftEvent
+import com.example.engine.OverclockChain
+import com.example.engine.RivalDecision
 import com.example.engine.RunChallenge
 import com.example.engine.ScoreBreakdown
+import com.example.engine.TacticalAiEngine
 import com.example.engine.UltraBeamFx
 import com.example.engine.UltraChallengeFactory
 import com.example.engine.UpgradeType
@@ -215,7 +218,10 @@ data class LiveRaceState(
     val ultraBeamFx: UltraBeamFx? = null,
     val activeGoldenRift: GoldenRiftEvent? = null,
     val riftsClaimed: Int = 0,
-    val isOverclocked: Boolean = false
+    val rivalRiftsStolen: Int = 0,
+    val isOverclocked: Boolean = false,
+    val overclockTier: Int = 0,
+    val rivalIntentLabel: String = "SCANNING"
 ) {
     val remainingPlayerCheckpoints: List<GridPos>
         get() = checkpoints.filter { it.key !in playerCheckpointsCleared }
@@ -538,18 +544,36 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             derivedBiome
         }
         val nextModifier = MazeGenerator.modifierForSeed(freshSeed)
+        val nextOcTier = if (overclocked) OverclockChain.nextTierAfterWin(lr?.overclockTier ?: 0) else 0
+        val ocSpec = OverclockChain.specFor(nextOcTier)
+        val clearedLevels = campaignProgress.value.filter { it.stars > 0 }.map { it.levelId }.toSet()
+        val hasRiftResonance = MinerAbility.RIFT_RESONANCE in CampaignCatalog.unlockedAbilities(clearedLevels)
+        val ocGemMult = if (nextOcTier > 0) {
+            ocSpec.gemMultiplier + if (hasRiftResonance) 0.10f else 0f
+        } else {
+            1f
+        }
         launchBoardSession(
             seed = freshSeed,
             difficulty = if (overclocked) Difficulty.HARD else (lr?.difficulty ?: state.selectedDifficulty),
             modifier = nextModifier,
             biome = nextBiome,
-            rival = if (overclocked) RivalPersonality.VEX else (lr?.rivalPersonality ?: state.selectedRival),
+            rival = if (overclocked) {
+                when (nextOcTier) {
+                    1 -> RivalPersonality.GOLDIE
+                    2 -> RivalPersonality.MOSS
+                    else -> RivalPersonality.VEX
+                }
+            } else {
+                lr?.rivalPersonality ?: state.selectedRival
+            },
             isPractice = true,
             boardSize = archetype.size,
             campaignLevel = if (overclocked && currentCampaignId != null) CampaignCatalog.byId(currentCampaignId + 1) else null,
-            abyssalAiScalar = if (overclocked) 1.22f else 1f,
-            abyssalGemMultiplier = if (overclocked) 1.5f else 1f,
-            overclocked = overclocked
+            abyssalAiScalar = if (overclocked) ocSpec.aiSpeedScalar else 1f,
+            abyssalGemMultiplier = ocGemMult,
+            overclocked = overclocked,
+            overclockTier = nextOcTier
         )
     }
 
@@ -778,7 +802,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         abyssalAiScalar: Float = 1f,
         abyssalGemMultiplier: Float = 1f,
         abyssalParTimerOverride: Int? = null,
-        overclocked: Boolean = false
+        overclocked: Boolean = false,
+        overclockTier: Int = if (overclocked) 1 else 0
     ) {
         stopRaceLoops()
         val prof = profile.value
@@ -885,13 +910,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         ) ?: emptyList()).take(7)
 
         val hasTntBlocks = generated.blocks.values.any { it.special == BlockSpecial.EXPLOSIVE }
+        val effectiveOcTier = if (overclockTier > 0) overclockTier else if (overclocked) 1 else 0
         val runChallenges = UltraChallengeFactory.generateForRun(
             seed = seed,
             isPractice = isPractice,
             hasBeacons = generated.checkpoints.isNotEmpty(),
             hasTnt = hasTntBlocks,
             gemCount = generated.gems.size,
-            overclocked = overclocked
+            overclocked = effectiveOcTier > 0,
+            overclockTier = effectiveOcTier
         )
 
         val live = LiveRaceState(
@@ -936,7 +963,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             liveBalance = activeLiveBalance,
             runChallenges = runChallenges,
             ultraCharge = if (isPractice) 20 else 0,
-            isOverclocked = overclocked
+            isOverclocked = effectiveOcTier > 0,
+            overclockTier = effectiveOcTier,
+            rivalIntentLabel = if (generated.checkpoints.isNotEmpty()) "BEACON RUSH" else "PORTAL DASH"
         )
 
         _uiState.update {
@@ -990,15 +1019,22 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             ""
         }
+        val ocSpec = OverclockChain.specFor(effectiveOcTier)
         val banner = when {
-            overclocked -> "⚡ OVERCLOCKED RUN (+50% 💎) • ${biome.wireName} ${generated.boardSize}×${generated.boardSize} vs ${rival.wireName}$beaconHint"
+            effectiveOcTier > 0 -> "${ocSpec.badge} (${String.format(Locale.US, "%.1f", abyssalGemMultiplier)}× 💎) • ${biome.wireName} ${generated.boardSize}×${generated.boardSize} vs ${rival.wireName}$beaconHint"
             abyssalFloor != null -> "🕳️ ABYSSAL FLOOR $abyssalFloor • ${biome.wireName} ${generated.boardSize}×${generated.boardSize} (${String.format(Locale.US, "%.2f", abyssalGemMultiplier)}× Gems)"
             ghostRacerName != null -> "👻 DAILY RANKED vs Ghost $ghostRacerName • ${biome.wireName}"
+            campaignLevel?.isBossStage == true -> "👑 BOSS Lv.${campaignLevel.id} ${campaignLevel.title} • ${campaignLevel.archetype.label}$beaconHint"
             campaignLevel != null -> "Lv.${campaignLevel.id} ${campaignLevel.title} • ${campaignLevel.archetype.label}$beaconHint"
             else -> "${biome.wireName} • ${AppStrings.biomeDesc(currentStrings(), biome)}$beaconHint"
         }
+        val effectiveAiScalar = if (campaignLevel?.isBossStage == true && effectiveOcTier == 0) {
+            max(abyssalAiScalar, 1.12f)
+        } else {
+            abyssalAiScalar
+        }
         showToast(banner)
-        startRaceLoops(rival, aiScalar = abyssalAiScalar)
+        startRaceLoops(rival, aiScalar = effectiveAiScalar)
     }
 
     private fun syncSoundtrackContext(race: LiveRaceState, pausedOverride: Boolean = race.paused) {
@@ -1117,25 +1153,30 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             computeVisibleKeys(lr.playerPos, expandedVision, lr.boardSize) +
             beaconPingKeys
 
-        // Compute optimal BFS pathfinder trail toward the next strategic objective (nearest Beacon or unlocked Portal)
-        val objective = lr.nextPlayerObjective
-        val bestPath = MazeGenerator.bfsPath(
+        // Smart-Sonar Weighted A* Pathfinder: compares open corridors vs. low-HP shortcut wall breaches!
+        val objective = if (lr.isPractice && lr.remainingPlayerCheckpoints.size > 1) {
+            TacticalAiEngine.findOptimalBeaconOrder(
+                from = lr.playerPos,
+                uncapturedBeacons = lr.remainingPlayerCheckpoints,
+                finishPos = lr.finishPos
+            ).firstOrNull() ?: lr.nextPlayerObjective
+        } else {
+            lr.nextPlayerObjective
+        }
+        val smartRoute = TacticalAiEngine.computeSmartSonarRoute(
             blocks = lr.blocks,
-            sx = lr.playerPos.x,
-            sy = lr.playerPos.y,
-            tx = objective.x,
-            ty = objective.y,
-            allowMine = false,
-            boardSize = lr.boardSize
-        ) ?: MazeGenerator.bfsPath(
-            blocks = lr.blocks,
-            sx = lr.playerPos.x,
-            sy = lr.playerPos.y,
-            tx = objective.x,
-            ty = objective.y,
-            allowMine = true,
-            boardSize = lr.boardSize
-        ) ?: emptyList()
+            playerPos = lr.playerPos,
+            objective = objective,
+            boardSize = lr.boardSize,
+            hasKey = lr.hasKey,
+            isPractice = lr.isPractice,
+            lavaPuddles = lr.lavaPuddles,
+            traps = lr.traps,
+            sandDrifts = lr.sandDrifts
+        )
+        if (smartRoute.usesShortcut && smartRoute.tilesSaved >= 4) {
+            showToast("📡 SMART SONAR: Breaching highlighted wall cuts ${smartRoute.tilesSaved} tiles!")
+        }
 
         _uiState.update {
             it.copy(
@@ -1144,7 +1185,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     sonarActive = true,
                     currentVision = expandedVision,
                     explored = newExplored,
-                    hintPath = bestPath.take(18)
+                    hintPath = smartRoute.path.take(18)
                 )
             )
         }
@@ -1252,18 +1293,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 if (candidates.isNotEmpty()) {
                     val chosen = candidates[(gameplayRng() * candidates.size).toInt().coerceIn(0, candidates.lastIndex)]
-                    val riftGems = if (lr.isOverclocked) 35 else 25
-                    val riftScore = if (lr.isOverclocked) 350 else 250
+                    val hasRiftResonance = MinerAbility.RIFT_RESONANCE in lr.unlockedAbilities
+                    val riftDuration = if (hasRiftResonance) 22 else 16
+                    val riftGems = 25 + (lr.overclockTier * 10) + (if (hasRiftResonance) 15 else 0)
+                    val riftScore = 250 + (lr.overclockTier * 100)
                     nextRift = GoldenRiftEvent(
                         pos = chosen,
-                        remainingSec = 16,
-                        totalSec = 16,
+                        remainingSec = riftDuration,
+                        totalSec = riftDuration,
                         rewardGems = riftGems,
                         rewardScore = riftScore
                     )
                     fx.playGoldenRiftSpawn()
                     eventPopups.add(nextPopup(chosen.x, chosen.y, "✨ GOLDEN RIFT!", isPositive = true))
-                    showToast("✨ GOLDEN RIFT VEIN OPENED! Reach the gold anomaly in 16s for +$riftGems💎 & +8s!")
+                    showToast("✨ GOLDEN RIFT VEIN OPENED! Beat ${lr.rivalPersonality.wireName} there in ${riftDuration}s for +$riftGems💎 & +8s!")
                 }
             } else if (cycle == 0) {
                 // Seismic Aftershock: fractures up to 4 nearby rocks down to 1 HP & primes 1 TNT block!
@@ -1593,162 +1636,162 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         val personality = lr.rivalPersonality
         val rivalRemainingBeacons = lr.remainingRivalCheckpoints
-        val playerRemDist = MazeGenerator.computeCircuitDistance(
-            from = lr.playerPos,
-            uncapturedBeacons = lr.remainingPlayerCheckpoints,
-            finishPos = lr.finishPos
-        )
-        val rivalRemDist = MazeGenerator.computeCircuitDistance(
-            from = lr.rivalPos,
-            uncapturedBeacons = rivalRemainingBeacons,
-            finishPos = lr.finishPos
-        )
-        val rivalTrailing = lr.isPractice && rivalRemDist > playerRemDist + 5
-        val rivalWayAhead = lr.isPractice && playerRemDist > rivalRemDist + 11
-
-        // Subtle competitive pacing: when far ahead, Rival takes an occasional tactical scan beat
-        // so skilled wall-breaching shortcuts by the player can produce dramatic comebacks.
-        if (rivalWayAhead && rivalRng() < 0.22) {
-            return
-        }
-
-        // Strategic multi-leg objective: hunt nearest uncaptured Beacon first, then sprint to Finish Portal
-        var target = rivalRemainingBeacons.minByOrNull {
-            abs(it.x - lr.rivalPos.x) + abs(it.y - lr.rivalPos.y)
-        } ?: lr.finishPos
-
-        // Only detour for gems if not trailing in a competitive showdown
-        if (personality.seeksGems && !rivalTrailing && lr.gems.isNotEmpty()) {
-            var bestGem: GridPos? = null
-            var bestDist = Int.MAX_VALUE
-            for (gKey in lr.gems) {
-                val parts = gKey.split(",")
-                val gx = parts[0].toInt()
-                val gy = parts[1].toInt()
-                val d = abs(gx - lr.rivalPos.x) + abs(gy - lr.rivalPos.y)
-                if (d < bestDist) {
-                    bestDist = d
-                    bestGem = GridPos(gx, gy)
-                }
-            }
-            if (bestGem != null && bestDist < 7) target = bestGem
-        }
-
-        val path = MazeGenerator.bfsPath(
+        val decision = TacticalAiEngine.decideRivalAction(
+            personality = personality,
+            rivalPos = lr.rivalPos,
+            playerPos = lr.playerPos,
+            finishPos = lr.finishPos,
+            remainingRivalBeacons = rivalRemainingBeacons,
+            remainingPlayerBeacons = lr.remainingPlayerCheckpoints,
             blocks = lr.blocks,
-            sx = lr.rivalPos.x,
-            sy = lr.rivalPos.y,
-            tx = target.x,
-            ty = target.y,
-            allowMine = false,
-            boardSize = lr.boardSize
+            gems = lr.gems,
+            activeGoldenRift = lr.activeGoldenRift,
+            lavaPuddles = lr.lavaPuddles,
+            traps = lr.traps,
+            sandDrifts = lr.sandDrifts,
+            boardSize = lr.boardSize,
+            isPractice = lr.isPractice,
+            overclockTier = lr.overclockTier,
+            rng = rivalRng
         )
 
-        // Distinct 4-Rival Personality Behaviors + Strategic Wall-Breaching Shortcuts:
-        // - VEX: Aggressive breacher, smashes walls up to HP 3 directly toward beacons/exit
-        // - GOLDIE: Fast sprinter, dashes 2 tiles along open corridors
-        // - RUBBLE: Chaotic wildcard, mixes surprise feints with opportunistic wall breaches
-        // - MOSS: Disciplined maze tactician, cuts shortcuts when corridor detour is too long
-        val maxBreakHp = if (personality == RivalPersonality.VEX || rivalTrailing) 3 else 2
-        val effectiveBias = (personality.mineBias + if (rivalTrailing) 0.22 else 0.0).coerceAtMost(0.95)
-        val wantsMineShortcut = lr.isPractice && (
-            personality == RivalPersonality.VEX ||
-                path == null ||
-                path.size > 12
-            ) && rivalRng() < effectiveBias * (if (personality == RivalPersonality.VEX) 0.80 else 0.58)
-
-        if (wantsMineShortcut) {
-            val preferredDx = (target.x - lr.rivalPos.x).coerceIn(-1, 1)
-            val preferredDy = (target.y - lr.rivalPos.y).coerceIn(-1, 1)
-            val candidateDirs = listOfNotNull(
-                if (preferredDx != 0) preferredDx to 0 else null,
-                if (preferredDy != 0) 0 to preferredDy else null,
-                1 to 0, 0 to 1, -1 to 0, 0 to -1
-            ).distinct()
-            for ((dx, dy) in candidateDirs) {
-                val nx = lr.rivalPos.x + dx
-                val ny = lr.rivalPos.y + dy
-                if (nx !in 1 until lr.boardSize - 1 || ny !in 1 until lr.boardSize - 1) continue
-                val k = "$nx,$ny"
-                val b = lr.blocks[k]
-                if (b != null && b.special != BlockSpecial.LOCKED && b.hp <= maxBreakHp) {
-                    val updatedBlocks = lr.blocks.toMutableMap()
-                    if (b.hp <= 1) updatedBlocks.remove(k)
-                    else updatedBlocks[k] = b.copy(hp = b.hp - 1)
-                    _uiState.update { it.copy(liveRace = lr.copy(blocks = updatedBlocks)) }
-                    return
+        when (decision) {
+            is RivalDecision.ScanWait -> {
+                if (lr.rivalIntentLabel != decision.intentLabel) {
+                    _uiState.update { it.copy(liveRace = lr.copy(rivalIntentLabel = decision.intentLabel)) }
                 }
-            }
-        }
-
-        if (path.isNullOrEmpty()) return
-
-        // Rubble chaotic feint (suppressed when trailing hard so races stay tense)
-        if (lr.isPractice && personality == RivalPersonality.RUBBLE && !rivalTrailing && rivalRng() < 0.12) {
-            val openNeighbors = listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1).mapNotNull { (dx, dy) ->
-                val nx = lr.rivalPos.x + dx
-                val ny = lr.rivalPos.y + dy
-                if (nx in 1 until lr.boardSize - 1 && ny in 1 until lr.boardSize - 1 && !lr.blocks.containsKey("$nx,$ny")) {
-                    GridPos(nx, ny)
-                } else null
-            }
-            if (openNeighbors.isNotEmpty()) {
-                val feint = openNeighbors[(rivalRng() * openNeighbors.size).toInt().coerceIn(0, openNeighbors.lastIndex)]
-                _uiState.update { it.copy(liveRace = lr.copy(rivalPos = feint)) }
                 return
             }
-        }
 
-        // Goldie fast sprinter (45% burst) OR trailing Rival pursuit surge (28% burst) along open corridors
-        val burstChance = when {
-            personality == RivalPersonality.GOLDIE -> 0.45
-            rivalTrailing -> 0.28
-            else -> 0.0
-        }
-        val canBurst = lr.isPractice &&
-            burstChance > 0.0 &&
-            path.size >= 2 &&
-            !lr.blocks.containsKey(path[1].key) &&
-            path[0] != lr.finishPos &&
-            path[0].key !in rivalRemainingBeacons.map { it.key }.toSet() &&
-            rivalRng() < burstChance
-
-        val nextStep = if (canBurst) path[1] else path.first()
-        if (lr.blocks.containsKey(nextStep.key)) return
-
-        // Check if Rival captured an uncaptured Strategic Relay Beacon
-        var nextRivalBeacons = lr.rivalCheckpointsCleared
-        val capturedBeacon = rivalRemainingBeacons.any { it == nextStep }
-        if (capturedBeacon) {
-            nextRivalBeacons = nextRivalBeacons + nextStep.key
-            val rCount = nextRivalBeacons.size
-            val total = lr.checkpoints.size
-            val rivalAlert = if (rCount >= total) {
-                "🚨 ${personality.wireName} unlocked the Finish Portal!"
-            } else {
-                "🤖 ${personality.wireName} synced Beacon $rCount/$total!"
-            }
-            showToast(rivalAlert)
-        }
-
-        val rivalPortalUnlocked = lr.checkpoints.isEmpty() || nextRivalBeacons.size >= lr.checkpoints.size
-        if (nextStep == lr.finishPos && rivalPortalUnlocked) {
-            _uiState.update {
-                it.copy(
-                    liveRace = lr.copy(
-                        rivalPos = nextStep,
-                        rivalCheckpointsCleared = nextRivalBeacons
+            is RivalDecision.MineWall -> {
+                val k = decision.target.key
+                val b = lr.blocks[k] ?: return
+                if (b.special == BlockSpecial.LOCKED) return
+                val updatedBlocks = lr.blocks.toMutableMap()
+                if (b.hp <= decision.power) updatedBlocks.remove(k)
+                else updatedBlocks[k] = b.copy(hp = b.hp - decision.power)
+                _uiState.update {
+                    it.copy(
+                        liveRace = lr.copy(
+                            blocks = updatedBlocks,
+                            rivalIntentLabel = decision.intentLabel
+                        )
                     )
-                )
+                }
+                return
             }
-            finishAsLoss(currentStrings().rivalWonReason, lr.tickCount, lr.stamina)
-        } else {
-            val updated = lr.copy(
-                rivalPos = nextStep,
-                rivalCheckpointsCleared = nextRivalBeacons
-            )
-            syncSoundtrackContext(updated, pausedOverride = false)
-            _uiState.update { it.copy(liveRace = updated) }
+
+            is RivalDecision.DetonateTnt -> {
+                val k = decision.target.key
+                val b = lr.blocks[k] ?: return
+                if (b.special == BlockSpecial.LOCKED) return
+                val updatedBlocks = lr.blocks.toMutableMap()
+                updatedBlocks.remove(k)
+                val blastDirs = arrayOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)
+                for ((dx, dy) in blastDirs) {
+                    val nk = "${decision.target.x + dx},${decision.target.y + dy}"
+                    val nb = updatedBlocks[nk]
+                    if (nb != null && nb.special != BlockSpecial.LOCKED) {
+                        updatedBlocks.remove(nk)
+                    }
+                }
+                fx.playExplosion()
+                hitPulseSeq++
+                val pop = nextPopup(decision.target.x, decision.target.y, "💥 ${personality.wireName} TNT!", isPositive = false)
+                _uiState.update {
+                    it.copy(
+                        liveRace = lr.copy(
+                            blocks = updatedBlocks,
+                            hitPulseTick = hitPulseSeq,
+                            lastHitPos = decision.target,
+                            lastHitExploded = true,
+                            lastBlastOrigins = listOf(decision.target),
+                            lastChainDepth = 1,
+                            rivalIntentLabel = decision.intentLabel,
+                            popups = (lr.popups + pop).takeLast(10)
+                        )
+                    )
+                }
+                schedulePopupCleanup(listOf(pop.id))
+                return
+            }
+
+            is RivalDecision.MoveStep, is RivalDecision.BurstStep -> {
+                val nextStep = when (decision) {
+                    is RivalDecision.MoveStep -> decision.to
+                    is RivalDecision.BurstStep -> decision.to
+                    else -> return
+                }
+                if (lr.blocks.containsKey(nextStep.key)) return
+
+                // Check if Rival captured an uncaptured Strategic Relay Beacon
+                var nextRivalBeacons = lr.rivalCheckpointsCleared
+                val capturedBeacon = rivalRemainingBeacons.any { it == nextStep }
+                if (capturedBeacon) {
+                    nextRivalBeacons = nextRivalBeacons + nextStep.key
+                    val rCount = nextRivalBeacons.size
+                    val total = lr.checkpoints.size
+                    val rivalAlert = if (rCount >= total) {
+                        "🚨 ${personality.wireName} unlocked the Finish Portal!"
+                    } else {
+                        "🤖 ${personality.wireName} synced Beacon $rCount/$total!"
+                    }
+                    showToast(rivalAlert)
+                }
+
+                // Check if Rival beat the player to the active Golden Rift Vein!
+                var nextGoldenRift = lr.activeGoldenRift
+                var nextRivalRifts = lr.rivalRiftsStolen
+                var nextPopups = lr.popups
+                val stolenPopups = ArrayList<Long>()
+                if (nextGoldenRift != null && nextStep == nextGoldenRift.pos) {
+                    nextGoldenRift = null
+                    nextRivalRifts++
+                    fx.playHazard()
+                    val stealPop = nextPopup(nextStep.x, nextStep.y, "🚨 RIFT STOLEN!", isPositive = false)
+                    nextPopups = (nextPopups + stealPop).takeLast(10)
+                    stolenPopups.add(stealPop.id)
+                    showToast("🚨 ${personality.wireName} stole the Golden Rift Vein before you!")
+                }
+
+                // Goldie can opportunistically pocket gems she steps on during Practice/Expedition
+                val nextGems = if (lr.isPractice && personality == RivalPersonality.GOLDIE && nextStep.key in lr.gems) {
+                    lr.gems - nextStep.key
+                } else {
+                    lr.gems
+                }
+
+                val rivalPortalUnlocked = lr.checkpoints.isEmpty() || nextRivalBeacons.size >= lr.checkpoints.size
+                if (nextStep == lr.finishPos && rivalPortalUnlocked) {
+                    _uiState.update {
+                        it.copy(
+                            liveRace = lr.copy(
+                                rivalPos = nextStep,
+                                rivalCheckpointsCleared = nextRivalBeacons,
+                                activeGoldenRift = nextGoldenRift,
+                                rivalRiftsStolen = nextRivalRifts,
+                                gems = nextGems,
+                                rivalIntentLabel = "FINISHED",
+                                popups = nextPopups
+                            )
+                        )
+                    }
+                    finishAsLoss(currentStrings().rivalWonReason, lr.tickCount, lr.stamina)
+                } else {
+                    val updated = lr.copy(
+                        rivalPos = nextStep,
+                        rivalCheckpointsCleared = nextRivalBeacons,
+                        activeGoldenRift = nextGoldenRift,
+                        rivalRiftsStolen = nextRivalRifts,
+                        gems = nextGems,
+                        rivalIntentLabel = decision.intentLabel,
+                        popups = nextPopups
+                    )
+                    syncSoundtrackContext(updated, pausedOverride = false)
+                    _uiState.update { it.copy(liveRace = updated) }
+                    if (stolenPopups.isNotEmpty()) schedulePopupCleanup(stolenPopups)
+                }
+            }
         }
     }
 
@@ -1966,8 +2009,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val newPopups = ArrayList<FloatingPopup>()
         var movedSoundPlayed = false
 
-        // Ice biome deterministic slide
-        if (lr.biome == Biome.ICE && gameplayRng() < lr.biome.rule.slideChance) {
+        // Ice biome deterministic slide (suppressed by Phase-Lock Treads on Practice/Campaign boards)
+        val hasPhaseTreads = lr.isPractice && MinerAbility.PHASE_TREADS in lr.unlockedAbilities
+        if (lr.biome == Biome.ICE && !hasPhaseTreads && gameplayRng() < lr.biome.rule.slideChance) {
             val sx = px + dx
             val sy = py + dy
             if (sx in 0 until lr.boardSize && sy in 0 until lr.boardSize && !lr.blocks.containsKey("$sx,$sy")) {
@@ -1997,9 +2041,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Ruins trap check
+        // Ruins trap check (Phase-Lock Treads halves trap stamina loss)
         if (curKey in lr.traps) {
             var dmg = lr.biome.rule.trapDamage.toDouble()
+            if (hasPhaseTreads) {
+                dmg *= 0.5
+            }
             if (lr.isPractice && profile.value.shieldLevel > 0) {
                 dmg *= (1.0 - profile.value.shieldLevel * 0.30).coerceAtLeast(0.1)
             }
@@ -2135,11 +2182,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         var nextChallengeGems = lr.challengeGemsEarned
         var nextChallenges = lr.runChallenges
         val gemsPickedThisMove = nextGemsCollected - lr.gemsCollected
+        val siphonMult = if (lr.isPractice && MinerAbility.PLASMA_SIPHON in lr.unlockedAbilities) 1.3 else 1.0
         if (gemsPickedThisMove > 0 && lr.isPractice) {
-            nextUltraCharge = (nextUltraCharge + gemsPickedThisMove * 6).coerceAtMost(100)
+            nextUltraCharge = (nextUltraCharge + ceil(gemsPickedThisMove * 6 * siphonMult).toInt()).coerceAtMost(100)
         }
         if (hitUncapturedBeacon && lr.isPractice) {
-            nextUltraCharge = (nextUltraCharge + 25).coerceAtMost(100)
+            nextUltraCharge = (nextUltraCharge + ceil(25 * siphonMult).toInt()).coerceAtMost(100)
         }
         if (nextGoldenRift != null && curPos == nextGoldenRift.pos) {
             val claimed = nextGoldenRift
@@ -2149,11 +2197,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             nextChallengeGems += claimed.rewardGems
             nextTimer += 8
             nextStamina = 100.0
-            nextUltraCharge = (nextUltraCharge + 35).coerceAtMost(100)
+            nextUltraCharge = (nextUltraCharge + ceil(35 * siphonMult).toInt()).coerceAtMost(100)
             fx.playChallengeComplete(tripleCrown = true)
             movedSoundPlayed = true
             newPopups.add(nextPopup(px, py, "✨ RIFT +${claimed.rewardGems}💎 +8s!", isPositive = true))
-            showToast("✨ GOLDEN RIFT CLAIMED! +${claimed.rewardGems}💎, +8s Time, Full Stamina & +35% ULTRA!")
+            showToast("✨ GOLDEN RIFT CLAIMED! +${claimed.rewardGems}💎, +8s Time, Full Stamina & ULTRA Surge!")
         }
 
         // Evaluate live Run Challenges for Gems & First-to-Beacon
@@ -2614,10 +2662,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val brokenDelta = (nextBroken - lr.brokenCount).coerceAtLeast(0)
         val carvedShortcutNow = nextShortcutsCarved > lr.shortcutsCarved
         if (lr.isPractice) {
-            if (landedPrecisionCrit) nextUltraCharge = (nextUltraCharge + 22).coerceAtMost(100)
-            if (carvedShortcutNow) nextUltraCharge = (nextUltraCharge + 25).coerceAtMost(100)
-            if (didExplode) nextUltraCharge = (nextUltraCharge + 18).coerceAtMost(100)
-            if (brokenDelta > 0) nextUltraCharge = (nextUltraCharge + brokenDelta * 4).coerceAtMost(100)
+            val siphon = if (MinerAbility.PLASMA_SIPHON in lr.unlockedAbilities) 1.3 else 1.0
+            if (landedPrecisionCrit) nextUltraCharge = (nextUltraCharge + ceil(22 * siphon).toInt()).coerceAtMost(100)
+            if (carvedShortcutNow) nextUltraCharge = (nextUltraCharge + ceil(25 * siphon).toInt()).coerceAtMost(100)
+            if (didExplode) nextUltraCharge = (nextUltraCharge + ceil(18 * siphon).toInt()).coerceAtMost(100)
+            if (brokenDelta > 0) nextUltraCharge = (nextUltraCharge + ceil(brokenDelta * 4 * siphon).toInt()).coerceAtMost(100)
         }
 
         fun applyMiningChallenge(kind: ChallengeKind, delta: Int = 0, absoluteValue: Int? = null) {
