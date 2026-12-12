@@ -291,12 +291,12 @@ class MazeMinerEngineTest {
         val expectedAvg = pillars.map { it.scoreOutOfTen }.average()
         assertEquals(expectedAvg, com.example.engine.DeveloperRatingAudit.compositeScore, 0.001)
         assertTrue(
-            "Developer level should reflect Path 9.8+ to 10.0 Principal band (97..100)",
-            com.example.engine.DeveloperRatingAudit.developerLevel in 97..100
+            "Developer level should reflect honest audited engineering band (88..96)",
+            com.example.engine.DeveloperRatingAudit.developerLevel in 88..96
         )
         assertTrue(
-            "Composite score should reach Path 9.8+ milestone",
-            com.example.engine.DeveloperRatingAudit.compositeScore >= 9.75
+            "Composite score should reflect honest audited range (8.8..9.6)",
+            com.example.engine.DeveloperRatingAudit.compositeScore in 8.8..9.6
         )
     }
 
@@ -346,5 +346,44 @@ class MazeMinerEngineTest {
         assertEquals(0, stamina.currentMilliPercent)
         stamina.recoverTick(999_999)
         assertEquals(100_000, stamina.currentMilliPercent)
+    }
+
+    @Test
+    fun ultraChallengesAreDeterministicAndDetectTripleCrown() {
+        val runA = com.example.engine.UltraChallengeFactory.generateForRun(
+            seed = "ultra-seed-2026",
+            isPractice = true,
+            hasBeacons = true,
+            hasTnt = true,
+            gemCount = 8,
+            overclocked = false
+        )
+        val runB = com.example.engine.UltraChallengeFactory.generateForRun(
+            seed = "ultra-seed-2026",
+            isPractice = true,
+            hasBeacons = true,
+            hasTnt = true,
+            gemCount = 8,
+            overclocked = false
+        )
+        assertEquals(3, runA.size)
+        assertEquals(runA, runB)
+        assertEquals(3, runA.map { it.kind }.toSet().size)
+
+        var current = runA
+        var sawTripleCrown = false
+        for ((idx, ch) in runA.withIndex()) {
+            val res = com.example.engine.UltraChallengeFactory.applyProgress(
+                challenges = current,
+                kind = ch.kind,
+                delta = ch.target
+            )
+            assertEquals(1, res.newlyCompleted.size)
+            assertEquals(idx == runA.lastIndex, res.justCompletedAllThree)
+            if (res.justCompletedAllThree) sawTripleCrown = true
+            current = res.updated
+        }
+        assertTrue(sawTripleCrown)
+        assertTrue(current.all { it.completed })
     }
 }

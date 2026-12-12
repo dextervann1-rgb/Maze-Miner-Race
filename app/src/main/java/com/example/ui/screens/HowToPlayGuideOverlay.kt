@@ -203,17 +203,26 @@ fun HowToPlayGuideOverlay(
                             GuideCard(
                                 icon = Icons.Filled.Explore,
                                 accent = CrystalCyan,
-                                title = "Fluid Navigation & Quick-Step Pathing",
+                                title = "Fluent Thumb-Glide & Auto-Carve Mining",
                                 bullets = listOf(
-                                    "Tap adjacent open tiles or swipe in any direction to step through corridors.",
-                                    "Quick-Step: Tap any explored open floor up to 12 tiles away to auto-cruise smoothly along the optimal corridor path.",
-                                    "Optional on-screen D-Pad can be toggled anytime in Settings.",
-                                    "Use ZOOM (5×5 → 11×11) to switch between close-up tactical mining and wide maze-structure visibility."
+                                    "Hold & glide your thumb in any direction to move AND automatically strike adjacent rocks without stopping—shattered blocks auto-step you straight through!",
+                                    "Smart Tap-to-Carve: Tap any explored floor tile to cruise there, or tap an explored rock wall to walk right up to it and swing automatically.",
+                                    "Optional on-screen D-Pad can be toggled anytime in Settings, and ZOOM (5×5 → 11×11) switches between close-up carving and wide route planning."
+                                )
+                            )
+                            GuideCard(
+                                icon = Icons.Filled.Construction,
+                                accent = ForgedGold,
+                                title = "Precision Crit Timing & Shortcut Breaches",
+                                bullets = listOf(
+                                    "After hitting a multi-HP rock, a glowing golden sweet-spot ring contracts around it (and the MINE button flashes ⚡ CRIT!).",
+                                    "Strike inside the sweet-spot window for +1 Bonus DMG, 50% Stamina refund, +25–50 Score, and +14% Fever charge!",
+                                    "Breaching walls that cut 3+ tiles off your route triggers a ✂️ SHORTCUT bonus (+15 Score per tile saved + 12% Fever)."
                                 )
                             )
                             GuideCard(
                                 icon = Icons.Filled.Bolt,
-                                accent = ForgedGold,
+                                accent = VolcanicOrange,
                                 title = "Active Kinetic SURGE Capability (6s Cooldown)",
                                 bullets = listOf(
                                     "Spend 18 Stamina on Expedition & Instant Play boards to trigger SURGE.",
@@ -245,10 +254,10 @@ fun HowToPlayGuideOverlay(
                             GuideCard(
                                 icon = Icons.Filled.Explore,
                                 accent = ForgedGold,
-                                title = "Multi-Leg Relay Beacon Circuits",
+                                title = "How to Win: Live Mission Strip & Relay Circuits",
                                 bullets = listOf(
-                                    "Expedition & Instant Play boards spawn 2–4 Quadrant Relay Beacons (2 on 15×15, 3 on 19×19–21×21, 4 on 25×25–29×29).",
-                                    "The Finish Portal begins SEALED (amber crossed rings). Sync every Relay Beacon in ANY order you choose to unseal it!",
+                                    "Watch the top WIN Mission Strip at all times: Sync every Quadrant Relay Beacon (⚡) in ANY order to unseal the 🏁 Finish Portal, then reach it before your Rival or the clock hits 0.",
+                                    "Follow the glowing edge pin (⚡ N → / 🏁 N ↘) when your objective is off-screen, and watch for crimson 🤖 pins whenever your Rival threatens the lead.",
                                     "Each Beacon grants +12s Split Time, +25 Stamina Surge, +28% Fever Charge, and +40 First-to-Sector bonus if you beat the Rival there."
                                 )
                             )
@@ -257,7 +266,7 @@ fun HowToPlayGuideOverlay(
                                 accent = CrystalCyan,
                                 title = "Racing the Braided Maze Structure",
                                 bullets = listOf(
-                                    "Braided corridors create real route forks: take a longer safe corridor loop to conserve stamina, or breach thin Iron/Crystal/TNT shortcut walls to cut 15+ steps off the labyrinth!",
+                                    "Braided corridors create real route forks: take a safe corridor loop to recover stamina, or breach thin Dirt/Stone/TNT shortcut walls to cut 10+ tiles off the labyrinth!",
                                     "Follow the directional compass chevron around your miner: Gold points to your nearest uncaptured Beacon; Emerald points straight to the unlocked Finish Portal.",
                                     "Read the top-right Tactical Mini-Map to spot Beacon diamonds (gold), Rival position (crimson), and unexplored sectors."
                                 )
@@ -268,7 +277,7 @@ fun HowToPlayGuideOverlay(
                                 title = "S+ Efficiency Rank & Lead 2.0",
                                 bullets = listOf(
                                     "LEAD 2.0 tracks full remaining multi-leg distance plus score momentum—green when ahead, crimson when trailing.",
-                                    "Finish races with high combo mastery, strong rival margin, and remaining time to earn S+ MASTER efficiency ratings."
+                                    "Finish races with Precision Crits, carved Shortcuts, high combo mastery, strong rival margin, and remaining time to earn S+ MASTER ratings."
                                 )
                             )
                         }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,6 +29,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bolt
@@ -35,10 +39,7 @@ import androidx.compose.material.icons.filled.Construction
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MusicOff
 import androidx.compose.material.icons.filled.Pause
@@ -82,6 +83,7 @@ import com.example.engine.PowerupType
 import com.example.engine.VerificationSource
 import com.example.i18n.AppStrings
 import com.example.i18n.LocalizedStrings
+import com.example.ui.components.BottomMapAndUltraDeck
 import com.example.ui.components.MazeCanvas
 import com.example.ui.theme.CrystalCyan
 import com.example.ui.theme.EmeraldGem
@@ -109,13 +111,16 @@ fun GamePlayScreen(
     onMove: (Int, Int) -> Unit,
     onMineTarget: () -> Unit,
     onMinerSurge: () -> Unit,
+    onTriggerUltra: () -> Unit,
     onSonar: () -> Unit,
     onCycleZoom: () -> Unit,
+    onToggleFullMap: () -> Unit,
     onTogglePause: () -> Unit,
     onToggleSound: () -> Unit,
     onToggleMusic: () -> Unit,
     onPlayAgain: () -> Unit,
     onNextRace: () -> Unit,
+    onOverclockNextRace: () -> Unit,
     onOpenTutorial: () -> Unit,
     onExitToHub: () -> Unit
 ) {
@@ -150,6 +155,7 @@ fun GamePlayScreen(
             founderAura = profile.founderPackOwned,
             onCellTapped = onCellTapped,
             onSwipeDirection = onMove,
+            onToggleFullMap = onToggleFullMap,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -205,6 +211,7 @@ fun GamePlayScreen(
                         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                             val titleText = when {
                                 race.isGauntlet -> "⛏️ FIRST-RUN GAUNTLET • 15×15"
+                                race.isOverclocked -> "⚡ OVERCLOCK 1.5× • ${race.biome.wireName} (${race.boardSize}×${race.boardSize})"
                                 race.abyssalFloor != null -> "🕳️ ABYSSAL FLOOR ${race.abyssalFloor} • ${race.biome.wireName} (${race.boardSize}×${race.boardSize})"
                                 race.pvpRoomCode != null -> "⚡ PVP ${race.pvpRoomCode} • ${race.biome.wireName}"
                                 race.ghostRacerName != null -> "👻 DAILY vs ${race.ghostRacerName} • ${race.biome.wireName}"
@@ -677,18 +684,28 @@ fun GamePlayScreen(
             }
         }
 
-        // Floating Bottom Tactile Controls Deck (Cutout-safe on landscape/curved/foldable edges)
+        // Floating Bottom Tactile Controls Deck (Mini-Map + Challenges + ULTRA Core + Action Bar)
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .widthIn(max = 620.dp)
+                .navigationBarsPadding()
                 .windowInsetsPadding(
                     WindowInsets.displayCutout.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
                 )
-                .padding(horizontal = 12.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // Bottom-Anchored Full Labyrinth Mini-Map + Live Run Challenges & ULTRA Plasma Core
+            if (race.status == RaceStatus.PLAYING && !race.paused) {
+                BottomMapAndUltraDeck(
+                    race = race,
+                    onToggleFullMap = onToggleFullMap,
+                    onTriggerUltra = onTriggerUltra
+                )
+            }
+
             // Zero-Modal Level 1 FTUE Contextual Coach Pill
             if (race.campaignLevelId == 1 && race.status == RaceStatus.PLAYING && !race.paused) {
                 val ftueHint = when {
@@ -874,13 +891,17 @@ fun GamePlayScreen(
                     )
                 }
 
+                val isFullMap = race.viewSize >= race.boardSize
                 OutlinedButton(
                     onClick = onCycleZoom,
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.4.dp, ObsidianBorder),
+                    border = BorderStroke(
+                        if (isFullMap) 1.8.dp else 1.4.dp,
+                        if (isFullMap) CrystalCyan else ObsidianBorder
+                    ),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = ObsidianCard.copy(alpha = 0.90f),
-                        contentColor = TextPrimary
+                        containerColor = if (isFullMap) CrystalCyan.copy(alpha = 0.22f) else ObsidianCard.copy(alpha = 0.90f),
+                        contentColor = if (isFullMap) CrystalCyan else TextPrimary
                     ),
                     contentPadding = PaddingValues(vertical = 13.dp, horizontal = 8.dp),
                     modifier = Modifier.testTag("zoom_button")
@@ -892,8 +913,8 @@ fun GamePlayScreen(
                     )
                     Spacer(modifier = Modifier.width(2.dp))
                     Text(
-                        text = "${race.viewSize}×${race.viewSize}",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = if (isFullMap) "MAP" else "${race.viewSize}×${race.viewSize}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         maxLines = 1
                     )
                 }
@@ -905,7 +926,7 @@ fun GamePlayScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     DpadButton(
-                        icon = Icons.Filled.KeyboardArrowLeft,
+                        icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                         desc = "Move Left",
                         tag = "dpad_left",
                         onClick = { onMove(-1, 0) },
@@ -926,7 +947,7 @@ fun GamePlayScreen(
                         modifier = Modifier.weight(1f)
                     )
                     DpadButton(
-                        icon = Icons.Filled.KeyboardArrowRight,
+                        icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         desc = "Move Right",
                         tag = "dpad_right",
                         onClick = { onMove(1, 0) },
@@ -1005,7 +1026,7 @@ fun GamePlayScreen(
                                 .testTag("pause_guide_button")
                         ) {
                             Icon(
-                                Icons.Filled.MenuBook,
+                                Icons.AutoMirrored.Filled.MenuBook,
                                 contentDescription = null,
                                 tint = CrystalCyan,
                                 modifier = Modifier.size(18.dp)
@@ -1036,9 +1057,11 @@ fun GamePlayScreen(
         if (race.status != RaceStatus.PLAYING) {
             PostRunModal(
                 race = race,
+                profile = profile,
                 strings = strings,
                 onPlayAgain = onPlayAgain,
                 onNextRace = onNextRace,
+                onOverclockNextRace = onOverclockNextRace,
                 onShare = {
                     val v = race.lastVerifyResult
                     val shareText = "Maze Miner Race v$ENGINE_VERSION | Seed ${race.seed} | Score ${race.score} | " +
@@ -1129,9 +1152,11 @@ private fun DpadButton(
 @Composable
 private fun PostRunModal(
     race: LiveRaceState,
+    profile: PlayerProfileEntity,
     strings: LocalizedStrings,
     onPlayAgain: () -> Unit,
     onNextRace: () -> Unit,
+    onOverclockNextRace: () -> Unit,
     onShare: () -> Unit,
     onExitToHub: () -> Unit
 ) {
@@ -1246,6 +1271,44 @@ private fun PostRunModal(
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
                     )
+                    val coachTip = when {
+                        race.timer <= 0 ->
+                            "Tactical Tip: Break ❄️ Ice blocks (+5s), chain Precision Crits (⚡) to save 50% stamina, and use SURGE along straightaways."
+                        race.rivalPersonality == com.example.engine.RivalPersonality.VEX ->
+                            "Counter Vex: Vex drills straight through walls—detonate 💥 TNT chains and time ⚡ Precision Crits to out-carve him to the Beacons."
+                        race.rivalPersonality == com.example.engine.RivalPersonality.GOLDIE ->
+                            "Counter Goldie: Goldie dashes 2 tiles down open halls—carve soft Dirt/Stone walls for ✂️ Shortcuts instead of chasing her around loops."
+                        race.rivalPersonality == com.example.engine.RivalPersonality.MOSS ->
+                            "Counter Moss: Sync your nearest ⚡ Beacon early (+12s +25 Stamina) and fire SURGE to pull ahead before the Portal unseals."
+                        else ->
+                            "Counter Rubble: Follow the golden ⚡ edge pin and carve 1-HP Dirt seams whenever the corridor loops away from your target."
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = CrystalCyan.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, CrystalCyan.copy(alpha = 0.42f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("postrun_coach_tip")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.TipsAndUpdates,
+                                contentDescription = null,
+                                tint = CrystalCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = coachTip,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextPrimary
+                            )
+                        }
+                    }
                 }
 
                 // Cryptographic Verification Receipt Banner
@@ -1311,10 +1374,12 @@ private fun PostRunModal(
                     val totalBoardCells = (race.boardSize * race.boardSize).coerceAtLeast(1)
                     val exploredPct = ((breakdown.cellsExplored * 100f) / totalBoardCells).roundToInt().coerceIn(1, 100)
                     val efficiencyScore = (if (isWin) 40 else 0) +
-                        (breakdown.bestCombo * 4).coerceAtMost(24) +
-                        (rivalRemAtFinish * 2).coerceAtMost(24) +
+                        (breakdown.bestCombo * 3).coerceAtMost(18) +
+                        (race.totalCritsLanded * 3).coerceAtMost(12) +
+                        (race.shortcutsCarved * 4).coerceAtMost(12) +
+                        (rivalRemAtFinish * 2).coerceAtMost(22) +
                         (race.playerCheckpointsCleared.size * 5).coerceAtMost(20) +
-                        (if (race.timer >= 80) 15 else if (race.timer >= 40) 8 else 0)
+                        (if (race.timer >= 80) 14 else if (race.timer >= 40) 7 else 0)
                     val gradeLabel = when {
                         isWin && efficiencyScore >= 96 -> "S+ MASTER"
                         isWin && efficiencyScore >= 80 -> "S APEX"
@@ -1377,6 +1442,19 @@ private fun PostRunModal(
                                 "Rival Margin (${race.rivalPersonality.wireName})",
                                 if (isWin) "+$rivalRemAtFinish steps ahead" else "Outraced"
                             )
+                            BreakdownRow("Precision Crits / Shortcuts", "${race.totalCritsLanded} ⚡ / ${race.shortcutsCarved} ✂️")
+                            if (race.runChallenges.isNotEmpty()) {
+                                val doneCh = race.runChallenges.count { it.completed }
+                                val chSuffix = if (doneCh == race.runChallenges.size) " 🏆 TRIPLE CROWN" else ""
+                                BreakdownRow("Run Challenges", "$doneCh/${race.runChallenges.size} (+${race.challengeGemsEarned} 💎)$chSuffix")
+                            }
+                            if (race.riftsClaimed > 0) {
+                                BreakdownRow("Golden Rifts Claimed", "${race.riftsClaimed} ✨")
+                            }
+                            if (isWin && profile.streak > 1) {
+                                val pct = (profile.streak.coerceAtMost(5) * 10)
+                                BreakdownRow("Win Streak Multiplier", "🔥 ${profile.streak}× Streak (+$pct% 💎)")
+                            }
                             BreakdownRow(strings.gems, "${breakdown.gemsCollected} (+${breakdown.walletGemsEarned} 💎)")
                             BreakdownRow("Blocks / Best Combo", "${breakdown.blocksBroken} / x${breakdown.bestCombo}")
                             BreakdownRow("Time / Maze Explored", "${breakdown.elapsedTicks}s / ${breakdown.cellsExplored} ($exploredPct%)")
@@ -1403,6 +1481,28 @@ private fun PostRunModal(
                         text = nextRaceLabel,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold)
                     )
+                }
+
+                if (isWin && !race.isGauntlet && race.pvpRoomId == null) {
+                    OutlinedButton(
+                        onClick = onOverclockNextRace,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.8.dp, Color(0xFFFFEA00)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = Color(0xFFFFEA00).copy(alpha = 0.16f),
+                            contentColor = Color(0xFFFFEA00)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("postrun_overclock_button")
+                    ) {
+                        Icon(Icons.Filled.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "⚡ OVERCLOCK NEXT RUN (+50% 💎)",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black)
+                        )
+                    }
                 }
 
                 Button(

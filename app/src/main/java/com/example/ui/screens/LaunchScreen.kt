@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Translate
@@ -94,6 +95,8 @@ fun LaunchScreen(
     profile: PlayerProfileEntity,
     campaignProgress: List<CampaignProgressEntity>,
     dailySeed: String,
+    isGuest: Boolean,
+    onSignInWithGoogle: () -> Unit,
     onPlayExpedition: () -> Unit,
     onQuickPlayBoard: (BoardArchetype) -> Unit,
     onPlayDaily: () -> Unit,
@@ -216,6 +219,34 @@ fun LaunchScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (isGuest) {
+                        Surface(
+                            onClick = onSignInWithGoogle,
+                            shape = RoundedCornerShape(999.dp),
+                            color = ForgedGold.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.65f)),
+                            modifier = Modifier.testTag("launch_guest_signin_chip")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.PersonOutline,
+                                    contentDescription = "Guest Sign In",
+                                    tint = ForgedGold,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = "Sign In",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = ForgedGold
+                                )
+                            }
+                        }
+                    }
+
                     Surface(
                         onClick = onOpenLanguages,
                         shape = RoundedCornerShape(999.dp),

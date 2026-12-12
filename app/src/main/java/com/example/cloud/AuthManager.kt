@@ -26,12 +26,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -82,6 +84,28 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+
+/**
+ * Local-only Guest Mode preference persistence.
+ * Guest mode runs strictly against local Room SQLite with zero Firestore reads/writes.
+ */
+object GuestModePrefs {
+    private const val PREFS_NAME = "maze_miner_auth_prefs"
+    private const val KEY_GUEST_MODE = "guest_mode_enabled"
+
+    fun isGuestEnabled(context: Context): Boolean =
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_GUEST_MODE, false)
+
+    fun setGuestEnabled(context: Context, enabled: Boolean) {
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_GUEST_MODE, enabled)
+            .apply()
+    }
+}
 
 /**
  * Silent auto sign-in using GetGoogleIdOption (one credential option per request for API 36 safety).
@@ -197,11 +221,14 @@ fun signOutFromGoogle(
 }
 
 /**
- * Root Auth-Gating Sign-In Screen for Maze Miner Race Cloud Edition (9.8+ Architecture).
+ * Root Auth-Gating Sign-In Screen for Maze Miner Race Cloud Edition.
+ * Supports full Google Sign-In (for Cloud Saves, Live PvP, Ghosts & Seeds)
+ * OR instant offline Guest Mode (local Room SQLite persistence, zero Firestore calls).
  */
 @Composable
 fun AuthScreen(
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: () -> Unit,
+    onContinueAsGuest: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -402,6 +429,40 @@ fun AuthScreen(
                             )
                         }
                     }
+
+                    OutlinedButton(
+                        onClick = onContinueAsGuest,
+                        enabled = !isSigningIn,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.2.dp, CrystalCyan.copy(alpha = 0.6f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = ObsidianDeep.copy(alpha = 0.72f),
+                            contentColor = CrystalCyan
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("continue_as_guest_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PersonOutline,
+                            contentDescription = null,
+                            tint = CrystalCyan,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Continue as Guest",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold)
+                        )
+                    }
+
+                    Text(
+                        text = "Play all solo modes offline & save locally. Sign in with Google anytime to merge progress to the cloud and unlock Live PvP.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary,
+                        textAlign = TextAlign.Center
+                    )
 
                     Text(
                         text = "Created by Dexter Lamar Vann • Vann Family Ventures LLC",

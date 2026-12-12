@@ -337,6 +337,42 @@ class SoundFxEngine(private val context: Context) {
         vibrate(30L)
     }
 
+    /**
+     * Bright crystalline harmonic ping + metallic ring scaled by Precision Crit streak,
+     * paired with a crisp dual-pulse haptic click so timed strikes feel unmistakable.
+     */
+    fun playPrecisionCrit(critStreak: Int) {
+        triggerAudioDucking(220L)
+        val streakFactor = 1.0 + (critStreak.coerceIn(1, 6) - 1) * 0.065
+        playImpactHit(baseHz = 620.0 * streakFactor, metallic = true, durationMs = 52, volume = 0.30f)
+        playSequence(
+            listOf(
+                (1046.5 * streakFactor) to 38,
+                (1318.5 * streakFactor) to 46,
+                (1567.98 * streakFactor) to 82
+            ),
+            volume = 0.28f
+        )
+        vibrateWaveform(longArrayOf(0L, 16L, 18L, 28L), intArrayOf(0, 175, 0, 245))
+    }
+
+    /**
+     * Triumphant ascending tactical chime when carving a wall cuts >= 3 tiles off the route.
+     */
+    fun playShortcutCut(tilesSaved: Int) {
+        triggerAudioDucking(300L)
+        val pitchLift = 1.0 + (tilesSaved.coerceIn(3, 12) - 3) * 0.025
+        playSequence(
+            listOf(
+                (587.33 * pitchLift) to 44,
+                (880.0 * pitchLift) to 52,
+                (1174.66 * pitchLift) to 110
+            ),
+            volume = 0.30f
+        )
+        vibrateWaveform(longArrayOf(0L, 20L, 24L, 38L), intArrayOf(0, 155, 0, 225))
+    }
+
     fun playGem(combo: Int = 0) {
         val mult = 1.0 + (combo.coerceAtMost(8) * 0.045)
         playSequence(
@@ -587,6 +623,41 @@ class SoundFxEngine(private val context: Context) {
             @Suppress("DEPRECATION")
             context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
         }
+    }
+
+    fun playUltraBeam() {
+        triggerAudioDucking(620L)
+        vibrateWaveform(longArrayOf(0, 32, 16, 48, 16, 65), intArrayOf(0, 210, 0, 255, 0, 240))
+        playSweep(startHz = 120.0, endHz = 1180.0, durationMs = 260, volume = 0.44f)
+        playSequence(
+            listOf(
+                220.0 to 70,
+                440.0 to 70,
+                659.25 to 90,
+                880.0 to 130,
+                1318.5 to 170
+            ),
+            volume = 0.34f
+        )
+    }
+
+    fun playChallengeComplete(tripleCrown: Boolean = false) {
+        triggerAudioDucking(380L)
+        vibrateWaveform(
+            if (tripleCrown) longArrayOf(0, 28, 22, 36, 22, 55) else longArrayOf(0, 22, 20, 32),
+            if (tripleCrown) intArrayOf(0, 200, 0, 235, 0, 255) else intArrayOf(0, 180, 0, 220)
+        )
+        val notes = if (tripleCrown) {
+            listOf(523.25 to 70, 659.25 to 70, 783.99 to 80, 1046.5 to 110, 1318.5 to 180)
+        } else {
+            listOf(587.33 to 65, 880.0 to 80, 1174.66 to 130)
+        }
+        playSequence(notes, volume = 0.34f)
+    }
+
+    fun playGoldenRiftSpawn() {
+        vibrate(18)
+        playSequence(listOf(783.99 to 75, 1046.5 to 85, 1567.98 to 140), volume = 0.28f)
     }
 
     private fun vibrate(durationMs: Long) {

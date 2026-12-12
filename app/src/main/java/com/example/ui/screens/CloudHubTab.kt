@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Share
@@ -92,6 +93,9 @@ private enum class CloudSection(val label: String) {
 
 @Composable
 fun CloudHubTab(
+    isGuest: Boolean,
+    isSigningIn: Boolean,
+    onSignInWithGoogle: () -> Unit,
     currentUserId: String,
     displayName: String,
     selectedBiome: Biome,
@@ -123,6 +127,160 @@ fun CloudHubTab(
     onDeleteCommunitySeed: (CommunityMazeSeed) -> Unit
 ) {
     val context = LocalContext.current
+
+    if (isGuest) {
+        LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("cloud_hub_guest_tab")
+        ) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = ObsidianCard,
+                    border = BorderStroke(1.3.dp, ForgedGold.copy(alpha = 0.65f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = CrystalCyan.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, CrystalCyan.copy(alpha = 0.5f))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.PersonOutline,
+                                    contentDescription = null,
+                                    tint = CrystalCyan,
+                                    modifier = Modifier
+                                        .padding(9.dp)
+                                        .size(22.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "Guest Mode • Local Save Active",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = "Sign in with Google to unlock Cloud Arena & Backup",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ForgedGold
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Your local Gems, Campaign Stars, Forge Tiers, and Abyssal Depth records are safely stored on this device. Link Google anytime to merge all progress to the cloud and unlock:\n• Live PvP Cloud Matchmaking Rooms\n• 16-Bit Holographic Ghost Racer Leaderboards\n• Community Maze Seeds & Cross-Device Cloud Backup",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        Button(
+                            onClick = onSignInWithGoogle,
+                            enabled = !isSigningIn,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ForgedGold,
+                                contentColor = ObsidianDeep
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("cloud_guest_google_signin_button")
+                        ) {
+                            if (isSigningIn) {
+                                CircularProgressIndicator(
+                                    color = ObsidianDeep,
+                                    strokeWidth = 2.2.dp,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Signing in...", fontWeight = FontWeight.ExtraBold)
+                            } else {
+                                Icon(Icons.Filled.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "SIGN IN WITH GOOGLE & MERGE SAVE",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = ObsidianCard,
+                    border = BorderStroke(1.2.dp, MysticAmethyst.copy(alpha = 0.65f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "🕳️ ENDLESS ABYSSAL DEPTH (OFFLINE)",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                color = MysticAmethyst
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = CrystalCyan.copy(alpha = 0.16f)
+                            ) {
+                                Text(
+                                    text = if (highestAbyssalFloor > 0) "BEST FLOOR $highestAbyssalFloor" else "FLOOR 1..∞",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = CrystalCyan,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Play Endless Abyssal Depth offline as a Guest—your deepest floor is saved locally and syncs to the global leaderboard once you sign in.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        Button(
+                            onClick = onStartAbyssalDescent,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MysticAmethyst,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("cloud_guest_start_abyssal_button")
+                        ) {
+                            Icon(Icons.Filled.Layers, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "DESCEND ABYSSAL DEPTH (FLOOR 1)",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
     var activeSection by remember { mutableStateOf(CloudSection.PVP_ARENA) }
     var joinCodeInput by remember { mutableStateOf("") }
     var publishTitle by remember { mutableStateOf("") }

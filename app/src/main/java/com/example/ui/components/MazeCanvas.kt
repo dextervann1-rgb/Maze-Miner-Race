@@ -112,10 +112,15 @@ fun MazeCanvas(
     founderAura: Boolean = false,
     onCellTapped: (Int, Int) -> Unit,
     onSwipeDirection: (Int, Int) -> Unit,
+    onToggleFullMap: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val isFullMap = race.viewSize >= race.boardSize
+    val targetCamX = if (isFullMap) (race.boardSize - 1) / 2f else race.playerPos.x.toFloat()
+    val targetCamY = if (isFullMap) (race.boardSize - 1) / 2f else race.playerPos.y.toFloat()
+
     val camX by animateFloatAsState(
-        targetValue = race.playerPos.x.toFloat(),
+        targetValue = targetCamX,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow
@@ -123,12 +128,28 @@ fun MazeCanvas(
         label = "cam_x"
     )
     val camY by animateFloatAsState(
-        targetValue = race.playerPos.y.toFloat(),
+        targetValue = targetCamY,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow
         ),
         label = "cam_y"
+    )
+    val playerAnimX by animateFloatAsState(
+        targetValue = race.playerPos.x.toFloat(),
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "player_x"
+    )
+    val playerAnimY by animateFloatAsState(
+        targetValue = race.playerPos.y.toFloat(),
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "player_y"
     )
     // Smooth spring-interpolated Rival Cyber-Driller motion (no jarring tile snaps)
     val rivalAnimX by animateFloatAsState(
@@ -209,6 +230,19 @@ fun MazeCanvas(
             surgeAnim.animateTo(
                 targetValue = 0f,
                 animationSpec = tween(360, easing = FastOutSlowInEasing)
+            )
+        }
+    }
+
+    // ULTRA 3-Tile Plasma Drill Beam animation + camera impact impulse
+    val ultraBeamAnim = remember { Animatable(0f) }
+    LaunchedEffect(race.ultraBeamFx?.pulseTick) {
+        if ((race.ultraBeamFx?.pulseTick ?: 0L) > 0L) {
+            juice.triggerChainDetonation(3)
+            ultraBeamAnim.snapTo(1f)
+            ultraBeamAnim.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(560, easing = FastOutSlowInEasing)
             )
         }
     }
@@ -391,28 +425,6 @@ fun MazeCanvas(
         }
     }
     val recentTrail = remember(race.myTrail) { race.myTrail.takeLast(10) }
-    val exploredCoords = remember(race.explored) {
-        race.explored.mapNotNull { k ->
-            val comma = k.indexOf(',')
-            if (comma <= 0) null
-            else {
-                val x = k.substring(0, comma).toIntOrNull()
-                val y = k.substring(comma + 1).toIntOrNull()
-                if (x != null && y != null) Triple(k, x, y) else null
-            }
-        }
-    }
-    val gemCoords = remember(race.gems) {
-        race.gems.mapNotNull { k ->
-            val comma = k.indexOf(',')
-            if (comma <= 0) null
-            else {
-                val x = k.substring(0, comma).toIntOrNull()
-                val y = k.substring(comma + 1).toIntOrNull()
-                if (x != null && y != null) Triple(k, x, y) else null
-            }
-        }
-    }
     val rivalManhattan = abs(race.rivalPos.x - race.playerPos.x) + abs(race.rivalPos.y - race.playerPos.y)
     val rivalDistToFinish = abs(race.finishPos.x - race.rivalPos.x) + abs(race.finishPos.y - race.rivalPos.y)
     val isHighTension = race.timer <= 20 || rivalDistToFinish <= 3
@@ -432,12 +444,16 @@ fun MazeCanvas(
                 .fillMaxSize()
                 .pointerInput(race.viewSize, race.playerPos, race.boardSize) {
                     detectTapGestures { offset ->
-                        val cellPx = min(size.width, size.height).toFloat() / race.viewSize
+                        val fullBoard = race.viewSize >= race.boardSize
+                        val effectiveView = if (fullBoard) race.boardSize + 0.5f else race.viewSize.toFloat()
+                        val cellPx = min(size.width, size.height).toFloat() / effectiveView
                         if (cellPx <= 0f) return@detectTapGestures
                         val centerX = size.width / 2f
                         val centerY = size.height / 2f
-                        val gx = (race.playerPos.x + (offset.x - centerX) / cellPx).roundToInt()
-                        val gy = (race.playerPos.y + (offset.y - centerY) / cellPx).roundToInt()
+                        val tapCamX = if (fullBoard) (race.boardSize - 1) / 2f else race.playerPos.x.toFloat()
+                        val tapCamY = if (fullBoard) (race.boardSize - 1) / 2f else race.playerPos.y.toFloat()
+                        val gx = (tapCamX + (offset.x - centerX) / cellPx).roundToInt()
+                        val gy = (tapCamY + (offset.y - centerY) / cellPx).roundToInt()
                         onCellTapped(gx, gy)
                     }
                 }
@@ -474,10 +490,11 @@ fun MazeCanvas(
                 }
         ) {
             val boardSide = min(size.width, size.height)
-            val dynamicZoom = (juice.cameraZoomImpulse * gauntletFocusZoom).coerceIn(0.84f, 1.24f)
-            val cellSize = (boardSide / race.viewSize) * dynamicZoom
+            val dynamicZoom = if (isFullMap) 1f else (juice.cameraZoomImpulse * gauntletFocusZoom).coerceIn(0.84f, 1.24f)
+            val effectiveView = if (isFullMap) race.boardSize + 0.5f else race.viewSize.toFloat()
+            val cellSize = (boardSide / effectiveView) * dynamicZoom
             // Tighter gutter padding so enlarged blocks showcase maximum carved detail
-            val pad = (cellSize * 0.032f).coerceAtLeast(1.5f)
+            val pad = (cellSize * 0.032f).coerceAtLeast(1.0f)
             val tileCorner = CornerRadius(cellSize * 0.16f, cellSize * 0.16f)
 
             val shakeStrength = if (race.lastHitExploded) {
@@ -491,10 +508,12 @@ fun MazeCanvas(
 
             val halfCols = ceil((size.width / 2f) / cellSize).toInt() + 1
             val halfRows = ceil((size.height / 2f) / cellSize).toInt() + 1
-            val minGx = race.playerPos.x - halfCols
-            val maxGx = race.playerPos.x + halfCols
-            val minGy = race.playerPos.y - halfRows
-            val maxGy = race.playerPos.y + halfRows
+            val camCenterGx = camX.roundToInt()
+            val camCenterGy = camY.roundToInt()
+            val minGx = camCenterGx - halfCols
+            val maxGx = camCenterGx + halfCols
+            val minGy = camCenterGy - halfRows
+            val maxGy = camCenterGy + halfRows
 
             // Pass 1: Recessed Floors, Walkable Corridor Details, Pickups & Entities
             for (gy in minGy..maxGy) {
@@ -520,24 +539,13 @@ fun MazeCanvas(
                     val inVision = dist <= race.currentVision
                     val explored = coordKey in exploredPacked
 
-                    if (!explored && !inVision) {
-                        drawRoundRect(
-                            color = biomeVisuals.fogTile,
-                            topLeft = Offset(left, top),
-                            size = Size(inner, inner),
-                            cornerRadius = tileCorner
-                        )
-                        if ((gx * 7 + gy * 13) % 7 == 0) {
-                            drawCircle(
-                                color = biomeVisuals.glow.copy(alpha = 0.12f * pulse),
-                                radius = inner * 0.065f,
-                                center = Offset(cx, cy)
-                            )
-                        }
-                        continue
+                    // Keep the full labyrinth legible with warm lantern depth contrast
+                    val alpha = when {
+                        inVision -> 1f
+                        explored -> 0.86f
+                        race.modifier == com.example.engine.Modifier.DARKNESS -> 0.48f
+                        else -> 0.74f
                     }
-
-                    val alpha = if (inVision) 1f else 0.38f
                     val topLeft = Offset(left, top)
                     val rectSize = Size(inner, inner)
                     val center = Offset(cx, cy)
@@ -767,7 +775,7 @@ fun MazeCanvas(
                                 inner = inner,
                                 pulse = pulse,
                                 orbitAngle = orbitAngle,
-                                alpha = if (inVision) 1f else 0.72f,
+                                alpha = if (inVision) 1f else 0.90f,
                                 playerCleared = playerCleared,
                                 rivalCleared = rivalCleared,
                                 scratchPath = scratchPath
@@ -783,7 +791,7 @@ fun MazeCanvas(
                                 corner = tileCorner,
                                 pulse = pulse,
                                 orbitAngle = orbitAngle,
-                                alpha = alpha,
+                                alpha = if (inVision) 1f else 0.92f,
                                 isSealed = !race.portalUnlocked
                             )
                         }
@@ -904,7 +912,7 @@ fun MazeCanvas(
             }
 
             // Smooth Spring-Interpolated Rival AI Armored Cyber-Driller (pauses cleanly during <=45ms Hitstop)
-            val rivalVisible = !race.isGauntlet && ((rivalManhattan <= race.currentVision) || race.sonarActive)
+            val rivalVisible = !race.isGauntlet
             if (rivalVisible) {
                 val drawRX = if (isHitstopFrozen) frozenRivalX else rivalAnimX
                 val drawRY = if (isHitstopFrozen) frozenRivalY else rivalAnimY
@@ -931,6 +939,89 @@ fun MazeCanvas(
                     color = CrystalCyan.copy(alpha = 0.72f * pulse),
                     style = Stroke(width = cellSize * 0.075f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
+            }
+
+            // Dynamic Subterranean World Event: Golden Rift Vein Anomaly
+            race.activeGoldenRift?.let { rift ->
+                val rfx = originX + (rift.pos.x - camX) * cellSize
+                val rfy = originY + (rift.pos.y - camY) * cellSize
+                val riftCenter = Offset(rfx, rfy)
+                val riftR = cellSize * (0.46f + 0.08f * pulse)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFFFEA00).copy(alpha = 0.58f * pulse),
+                            ForgedGold.copy(alpha = 0.30f * pulse),
+                            Color.Transparent
+                        ),
+                        center = riftCenter,
+                        radius = riftR * 1.45f
+                    ),
+                    radius = riftR * 1.45f,
+                    center = riftCenter
+                )
+                drawCircle(
+                    color = Color(0xFFFFEA00).copy(alpha = 0.92f),
+                    radius = riftR * 0.85f,
+                    center = riftCenter,
+                    style = Stroke(width = (cellSize * 0.055f).coerceAtLeast(2.2f))
+                )
+                drawCircle(
+                    color = CrystalCyan.copy(alpha = 0.78f * pulse),
+                    radius = riftR * (0.58f + 0.14f * sin(orbitAngle * 2f)),
+                    center = riftCenter,
+                    style = Stroke(width = (cellSize * 0.038f).coerceAtLeast(1.6f))
+                )
+                drawDiamond(
+                    center = riftCenter,
+                    radius = cellSize * 0.24f * (0.90f + 0.12f * pulse),
+                    fill = Color(0xFFFFEA00),
+                    highlight = Color.White,
+                    scratchPath = scratchPath
+                )
+            }
+
+            // ULTRA 3-Tile Directional Plasma Drill Beam VFX
+            val activeBeam = race.ultraBeamFx
+            if (activeBeam != null && ultraBeamAnim.value > 0.02f) {
+                val bAlpha = ultraBeamAnim.value
+                val startX = originX + (activeBeam.origin.x - camX) * cellSize
+                val startY = originY + (activeBeam.origin.y - camY) * cellSize
+                val endX = originX + (activeBeam.origin.x + activeBeam.dir.x * activeBeam.length - camX) * cellSize
+                val endY = originY + (activeBeam.origin.y + activeBeam.dir.y * activeBeam.length - camY) * cellSize
+                val beamStart = Offset(startX, startY)
+                val beamEnd = Offset(endX, endY)
+                drawLine(
+                    color = CrystalCyan.copy(alpha = 0.42f * bAlpha),
+                    start = beamStart,
+                    end = beamEnd,
+                    strokeWidth = cellSize * 0.78f * bAlpha,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = Color(0xFFFFEA00).copy(alpha = 0.85f * bAlpha),
+                    start = beamStart,
+                    end = beamEnd,
+                    strokeWidth = cellSize * 0.34f * bAlpha,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = Color.White.copy(alpha = 0.96f * bAlpha),
+                    start = beamStart,
+                    end = beamEnd,
+                    strokeWidth = cellSize * 0.14f * bAlpha,
+                    cap = StrokeCap.Round
+                )
+                for (step in 1..activeBeam.length) {
+                    val sx = originX + (activeBeam.origin.x + activeBeam.dir.x * step - camX) * cellSize
+                    val sy = originY + (activeBeam.origin.y + activeBeam.dir.y * step - camY) * cellSize
+                    drawCircle(
+                        color = CrystalCyan.copy(alpha = 0.75f * bAlpha),
+                        radius = cellSize * (0.35f + 0.75f * (1f - bAlpha)),
+                        center = Offset(sx, sy),
+                        style = Stroke(width = (cellSize * 0.06f) * bAlpha)
+                    )
+                }
             }
 
             // Material-Colored Shatter Debris, Pickaxe Strike Arc & Explosive Blast Shockwave
@@ -1007,7 +1098,10 @@ fun MazeCanvas(
             }
 
             // Player Miner + Directional Headlamp Beam + Compass + Overdrive Fever Aura
-            val playerCenter = Offset(originX, originY)
+            val playerCenter = Offset(
+                originX + (playerAnimX - camX) * cellSize,
+                originY + (playerAnimY - camY) * cellSize
+            )
             val facingAngle = atan2(race.facingDir.y.toFloat(), race.facingDir.x.toFloat())
 
             // Directional Headlamp Volumetric Cone (reusing scratchPath)
@@ -1318,20 +1412,11 @@ fun MazeCanvas(
                 pulse = pulse,
                 scratchPath = scratchPath
             )
-
-            // Live Translucent Tactical Mini-Map Radar (zero-allocation pre-parsed coordinates)
-            drawTacticalMiniMap(
-                race = race,
-                exploredCoords = exploredCoords,
-                gemCoords = gemCoords,
-                pulse = pulse,
-                biomeAccent = biomeVisuals.glow,
-                scratchPath = scratchPath
-            )
         }
 
         // World-Space Animated Floating Score, Chain Blast, Precision Crit & Shortcut Popups
-        val cellPxUi = (min(viewportWidthPx, viewportHeightPx) / race.viewSize.toFloat()).coerceAtLeast(1f)
+        val effectiveViewUi = if (isFullMap) race.boardSize + 0.5f else race.viewSize.toFloat()
+        val cellPxUi = (min(viewportWidthPx, viewportHeightPx) / effectiveViewUi).coerceAtLeast(1f)
         race.popups.forEachIndexed { idx, pop ->
             key(pop.id) {
                 val screenX = (viewportWidthPx / 2f) + (pop.gridX - camX) * cellPxUi
@@ -1340,39 +1425,32 @@ fun MazeCanvas(
                     text = pop.text,
                     isPositive = pop.isPositive,
                     anchorX = screenX.coerceIn(68f, (viewportWidthPx - 68f).coerceAtLeast(68f)),
-                    anchorY = screenY.coerceIn(190f, (viewportHeightPx - 140f).coerceAtLeast(190f))
+                    anchorY = screenY.coerceIn(190f, (viewportHeightPx - 255f).coerceAtLeast(190f))
                 )
             }
         }
 
-        // Off-Screen Strategic Objective Direction Pin (Always shows direction & tile distance to win!)
+        // Off-Screen Strategic Objective & Rival Threat Direction Pins
         if (race.status == com.example.viewmodel.RaceStatus.PLAYING && viewportWidthPx > 200f && viewportHeightPx > 320f) {
             val obj = race.nextPlayerObjective
             val rawObjX = (viewportWidthPx / 2f) + (obj.x - camX) * cellPxUi
             val rawObjY = (viewportHeightPx / 2f) + (obj.y - camY) * cellPxUi
-            val isOffScreen = rawObjX < 56f || rawObjX > viewportWidthPx - 56f ||
-                rawObjY < 210f || rawObjY > viewportHeightPx - 185f
-            if (isOffScreen) {
+            val isObjOffScreen = rawObjX < 56f || rawObjX > viewportWidthPx - 56f ||
+                rawObjY < 210f || rawObjY > viewportHeightPx - 265f
+            val edgePadX = 64f
+            val minY = 235f
+            val maxY = (viewportHeightPx - 275f).coerceAtLeast(minY + 10f)
+            val centerY = (minY + maxY) / 2f
+            val rx = ((viewportWidthPx / 2f) - edgePadX).coerceAtLeast(40f)
+            val ry = ((maxY - minY) / 2f).coerceAtLeast(40f)
+            var objPinPos: Offset? = null
+            if (isObjOffScreen) {
                 val objDist = abs(obj.x - race.playerPos.x) + abs(obj.y - race.playerPos.y)
                 val angle = atan2((obj.y - camY).toDouble(), (obj.x - camX).toDouble())
-                val arrow = when {
-                    angle > -PI / 8 && angle <= PI / 8 -> "→"
-                    angle > PI / 8 && angle <= 3 * PI / 8 -> "↘"
-                    angle > 3 * PI / 8 && angle <= 5 * PI / 8 -> "↓"
-                    angle > 5 * PI / 8 && angle <= 7 * PI / 8 -> "↙"
-                    angle > -3 * PI / 8 && angle <= -PI / 8 -> "↗"
-                    angle > -5 * PI / 8 && angle <= -3 * PI / 8 -> "↑"
-                    angle > -7 * PI / 8 && angle <= -5 * PI / 8 -> "↖"
-                    else -> "←"
-                }
-                val edgePadX = 64f
-                val minY = 235f
-                val maxY = (viewportHeightPx - 210f).coerceAtLeast(minY + 10f)
-                val centerY = (minY + maxY) / 2f
-                val rx = ((viewportWidthPx / 2f) - edgePadX).coerceAtLeast(40f)
-                val ry = ((maxY - minY) / 2f).coerceAtLeast(40f)
+                val arrow = directionArrowForAngle(angle)
                 val pinX = (viewportWidthPx / 2f + cos(angle).toFloat() * rx).coerceIn(edgePadX, viewportWidthPx - edgePadX)
                 val pinY = (centerY + sin(angle).toFloat() * ry).coerceIn(minY, maxY)
+                objPinPos = Offset(pinX, pinY)
                 val pinAccent = if (race.portalUnlocked) EmeraldGem else ForgedGold
                 val pinLabel = if (race.portalUnlocked) "🏁 $objDist $arrow" else "⚡ $objDist $arrow"
                 Box(
@@ -1390,8 +1468,63 @@ fun MazeCanvas(
                     )
                 }
             }
+
+            // Off-Screen Crimson Rival Threat Pin when Rival is leading or <= 10 tiles from victory
+            if (!race.isGauntlet && race.pvpRoomId == null) {
+                val rivalRemDist = com.example.engine.MazeGenerator.computeCircuitDistance(
+                    from = race.rivalPos,
+                    uncapturedBeacons = race.remainingRivalCheckpoints,
+                    finishPos = race.finishPos
+                )
+                val playerRemDist = com.example.engine.MazeGenerator.computeCircuitDistance(
+                    from = race.playerPos,
+                    uncapturedBeacons = race.remainingPlayerCheckpoints,
+                    finishPos = race.finishPos
+                )
+                val rawRivX = (viewportWidthPx / 2f) + (race.rivalPos.x - camX) * cellPxUi
+                val rawRivY = (viewportHeightPx / 2f) + (race.rivalPos.y - camY) * cellPxUi
+                val isRivalOffScreen = rawRivX < 56f || rawRivX > viewportWidthPx - 56f ||
+                    rawRivY < 210f || rawRivY > viewportHeightPx - 185f
+                if (isRivalOffScreen && (rivalRemDist <= playerRemDist || rivalRemDist <= 10)) {
+                    val rAngle = atan2((race.rivalPos.y - camY).toDouble(), (race.rivalPos.x - camX).toDouble())
+                    val rArrow = directionArrowForAngle(rAngle)
+                    val rPinX = (viewportWidthPx / 2f + cos(rAngle).toFloat() * rx).coerceIn(edgePadX, viewportWidthPx - edgePadX)
+                    var rPinY = (centerY + sin(rAngle).toFloat() * ry).coerceIn(minY, maxY)
+                    // Prevent overlap if Rival and Objective lie along the same edge sector
+                    objPinPos?.let { op ->
+                        if (abs(rPinX - op.x) < 96f && abs(rPinY - op.y) < 38f) {
+                            rPinY = (if (rPinY + 42f <= maxY) rPinY + 42f else rPinY - 42f).coerceIn(minY, maxY)
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset((rPinX - 42f).roundToInt(), (rPinY - 14f).roundToInt()) }
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(ObsidianDeep.copy(alpha = 0.88f))
+                            .border(1.3.dp, RivalCrimson, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = "🤖 ${rivalRemDist}t $rArrow",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                            color = RivalCrimson
+                        )
+                    }
+                }
+            }
         }
     }
+}
+
+private fun directionArrowForAngle(angle: Double): String = when {
+    angle > -PI / 8 && angle <= PI / 8 -> "→"
+    angle > PI / 8 && angle <= 3 * PI / 8 -> "↘"
+    angle > 3 * PI / 8 && angle <= 5 * PI / 8 -> "↓"
+    angle > 5 * PI / 8 && angle <= 7 * PI / 8 -> "↙"
+    angle > -3 * PI / 8 && angle <= -PI / 8 -> "↗"
+    angle > -5 * PI / 8 && angle <= -3 * PI / 8 -> "↑"
+    angle > -7 * PI / 8 && angle <= -5 * PI / 8 -> "↖"
+    else -> "←"
 }
 
 @Composable
@@ -2656,121 +2789,6 @@ private fun DrawScope.drawAmbientBiomeParticles(
             }
         }
     }
-}
-
-private fun DrawScope.drawTacticalMiniMap(
-    race: LiveRaceState,
-    exploredCoords: List<Triple<String, Int, Int>>,
-    gemCoords: List<Triple<String, Int, Int>>,
-    pulse: Float,
-    biomeAccent: Color,
-    scratchPath: Path
-) {
-    val mapSize = (min(size.width, size.height) * 0.22f).coerceIn(72f, 112f)
-    val marginRight = 14.dp.toPx()
-    val marginTop = 204.dp.toPx()
-    if (size.height < marginTop + mapSize + 110f) return
-
-    val originX = size.width - mapSize - marginRight
-    val originY = marginTop
-    val cell = mapSize / race.boardSize.toFloat()
-
-    drawRoundRect(
-        color = ObsidianDeep.copy(alpha = 0.78f),
-        topLeft = Offset(originX - 4f, originY - 4f),
-        size = Size(mapSize + 8f, mapSize + 8f),
-        cornerRadius = CornerRadius(10f, 10f)
-    )
-    drawRoundRect(
-        color = biomeAccent.copy(alpha = 0.48f),
-        topLeft = Offset(originX - 4f, originY - 4f),
-        size = Size(mapSize + 8f, mapSize + 8f),
-        cornerRadius = CornerRadius(10f, 10f),
-        style = Stroke(width = 1.6f)
-    )
-
-    for ((k, x, y) in exploredCoords) {
-        val px = originX + x * cell
-        val py = originY + y * cell
-        val isWall = race.blocks.containsKey(k)
-        drawRect(
-            color = if (isWall) Color(0xFF475569).copy(alpha = 0.58f) else Color(0xFF94A3B8).copy(alpha = 0.30f),
-            topLeft = Offset(px, py),
-            size = Size(cell.coerceAtLeast(1.5f), cell.coerceAtLeast(1.5f))
-        )
-    }
-
-    for ((gKey, gx, gy) in gemCoords) {
-        if (gKey in race.explored || race.sonarActive) {
-            drawCircle(
-                color = CrystalCyan,
-                radius = (cell * 0.55f).coerceAtLeast(2f),
-                center = Offset(originX + (gx + 0.5f) * cell, originY + (gy + 0.5f) * cell)
-            )
-        }
-    }
-
-    // Plot Strategic Relay Beacons on Tactical Mini-Map so players can plan multi-sector routes
-    for (cp in race.checkpoints) {
-        val cx = originX + (cp.x + 0.5f) * cell
-        val cy = originY + (cp.y + 0.5f) * cell
-        val cleared = cp.key in race.playerCheckpointsCleared
-        if (cleared) {
-            drawCircle(
-                color = EmeraldGem.copy(alpha = 0.78f),
-                radius = (cell * 0.65f).coerceAtLeast(2.2f),
-                center = Offset(cx, cy)
-            )
-        } else {
-            drawDiamond(
-                center = Offset(cx, cy),
-                radius = (cell * 1.15f).coerceAtLeast(3.8f) * (0.90f + 0.15f * pulse),
-                fill = ForgedGold,
-                highlight = Color.White,
-                scratchPath = scratchPath
-            )
-        }
-    }
-
-    // Finish Portal on Mini-Map (Amber when sealed, pulsing Emerald when unlocked!)
-    drawCircle(
-        color = (if (race.portalUnlocked) EmeraldGem else VolcanicOrange).copy(alpha = 0.94f * pulse),
-        radius = (cell * 1.05f).coerceAtLeast(3.4f),
-        center = Offset(
-            originX + (race.finishPos.x + 0.5f) * cell,
-            originY + (race.finishPos.y + 0.5f) * cell
-        )
-    )
-
-    // Rival Cyber-Driller Radar Blip (always tracked on strategic multi-beacon circuits + nearby/Sonar)
-    val rivalDist = abs(race.rivalPos.x - race.playerPos.x) + abs(race.rivalPos.y - race.playerPos.y)
-    if (race.isPractice || race.sonarActive || rivalDist <= 7) {
-        drawCircle(
-            color = RivalCrimson.copy(alpha = 0.92f),
-            radius = (cell * 0.90f).coerceAtLeast(3.0f),
-            center = Offset(
-                originX + (race.rivalPos.x + 0.5f) * cell,
-                originY + (race.rivalPos.y + 0.5f) * cell
-            )
-        )
-    }
-
-    drawCircle(
-        color = Color.White,
-        radius = (cell * 1.15f).coerceAtLeast(3.8f),
-        center = Offset(
-            originX + (race.playerPos.x + 0.5f) * cell,
-            originY + (race.playerPos.y + 0.5f) * cell
-        )
-    )
-    drawCircle(
-        color = ForgedGold,
-        radius = (cell * 0.85f).coerceAtLeast(2.8f),
-        center = Offset(
-            originX + (race.playerPos.x + 0.5f) * cell,
-            originY + (race.playerPos.y + 0.5f) * cell
-        )
-    )
 }
 
 private fun DrawScope.drawDiamond(

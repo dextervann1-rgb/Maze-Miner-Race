@@ -24,12 +24,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Diamond
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Build
@@ -124,6 +124,9 @@ fun HubScreen(
     onToggleDpad: () -> Unit,
     onTestServer: (String) -> Unit,
     onOpenTutorial: () -> Unit,
+    isGuest: Boolean,
+    isSigningIn: Boolean,
+    onSignInWithGoogle: () -> Unit,
     currentUserId: String,
     currentUserDisplayName: String,
     cloudProfileState: CloudUiState<CloudProfileSave?>,
@@ -270,6 +273,9 @@ fun HubScreen(
                                 onStartCampaignLevel = onStartCampaignLevel
                             )
                             HubTab.CLOUD -> CloudHubTab(
+                                isGuest = isGuest,
+                                isSigningIn = isSigningIn,
+                                onSignInWithGoogle = onSignInWithGoogle,
                                 currentUserId = currentUserId,
                                 displayName = currentUserDisplayName,
                                 selectedBiome = uiState.selectedBiomeOverride ?: Biome.VOLCANO,
@@ -326,6 +332,10 @@ fun HubScreen(
                                 profile = profile,
                                 campaignProgress = campaignProgress,
                                 remoteServerStatus = uiState.remoteServerStatus,
+                                isGuest = isGuest,
+                                displayName = currentUserDisplayName,
+                                onSignInWithGoogle = onSignInWithGoogle,
+                                onSignOut = onSignOut,
                                 onSelectLanguage = onSelectLanguage,
                                 onToggleSound = onToggleSound,
                                 onToggleMusic = onToggleMusic,
@@ -396,7 +406,7 @@ private fun HubTopHeader(
                     modifier = Modifier.testTag("hub_open_guide_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.MenuBook,
+                        imageVector = Icons.AutoMirrored.Filled.MenuBook,
                         contentDescription = "How to Play Guide",
                         tint = ForgedGold,
                         modifier = Modifier.size(22.dp)

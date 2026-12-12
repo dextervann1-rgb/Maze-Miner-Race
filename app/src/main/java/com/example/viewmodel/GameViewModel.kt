@@ -54,7 +54,12 @@ import com.example.engine.ReplayTickInput
 import com.example.engine.RivalPersonality
 import com.example.engine.START_X
 import com.example.engine.START_Y
+import com.example.engine.ChallengeKind
+import com.example.engine.GoldenRiftEvent
+import com.example.engine.RunChallenge
 import com.example.engine.ScoreBreakdown
+import com.example.engine.UltraBeamFx
+import com.example.engine.UltraChallengeFactory
 import com.example.engine.UpgradeType
 import com.example.engine.VerifyResult
 import com.example.i18n.AppLanguage
@@ -157,6 +162,7 @@ data class LiveRaceState(
     val critWindowStartMs: Long = 0L,
     val critWindowEndMs: Long = 0L,
     val critStreak: Int = 0,
+    val totalCritsLanded: Int = 0,
     val shortcutsCarved: Int = 0,
     val unlockedAbilities: Set<MinerAbility> = setOf(MinerAbility.QUICK_STEP),
     val newlyUnlockedAbility: MinerAbility? = null,
@@ -173,7 +179,7 @@ data class LiveRaceState(
     val hasKey: Boolean = false,
     val sonarCharges: Int = 1,
     val sonarActive: Boolean = false,
-    val viewSize: Int = 7,
+    val viewSize: Int = 9,
     val baseVision: Int = 3,
     val currentVision: Int = 3,
     val questBreakDone: Int = 0,
@@ -202,7 +208,14 @@ data class LiveRaceState(
     val abyssalFingerprint: String? = null,
     val isGauntlet: Boolean = false,
     val gauntletStep: GauntletStep = GauntletStep.COMPLETED,
-    val liveBalance: LiveBalanceConfig = LiveBalanceConfig()
+    val liveBalance: LiveBalanceConfig = LiveBalanceConfig(),
+    val runChallenges: List<RunChallenge> = emptyList(),
+    val challengeGemsEarned: Int = 0,
+    val ultraCharge: Int = 0,
+    val ultraBeamFx: UltraBeamFx? = null,
+    val activeGoldenRift: GoldenRiftEvent? = null,
+    val riftsClaimed: Int = 0,
+    val isOverclocked: Boolean = false
 ) {
     val remainingPlayerCheckpoints: List<GridPos>
         get() = checkpoints.filter { it.key !in playerCheckpointsCleared }
@@ -479,7 +492,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
      * - Expedition Campaign: advances cleanly to Lv. X+1
      * - Quick-Play / Practice / Daily Ranked: launches a fresh randomized maze
      */
-    fun startNextRace() {
+    fun startOverclockedNextRace() {
+        startNextRace(overclocked = true)
+    }
+
+    fun startNextRace(overclocked: Boolean = false) {
         fx.playNextRace()
         val lr = _uiState.value.liveRace
         if (lr?.isGauntlet == true) {
@@ -495,7 +512,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val currentCampaignId = lr?.campaignLevelId
-        if (currentCampaignId != null) {
+        if (currentCampaignId != null && !overclocked) {
             val next = CampaignCatalog.byId(currentCampaignId + 1)
             if (next != null) {
                 startCampaignLevel(next)
@@ -523,13 +540,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val nextModifier = MazeGenerator.modifierForSeed(freshSeed)
         launchBoardSession(
             seed = freshSeed,
-            difficulty = lr?.difficulty ?: state.selectedDifficulty,
+            difficulty = if (overclocked) Difficulty.HARD else (lr?.difficulty ?: state.selectedDifficulty),
             modifier = nextModifier,
             biome = nextBiome,
-            rival = lr?.rivalPersonality ?: state.selectedRival,
+            rival = if (overclocked) RivalPersonality.VEX else (lr?.rivalPersonality ?: state.selectedRival),
             isPractice = true,
             boardSize = archetype.size,
-            campaignLevel = null
+            campaignLevel = if (overclocked && currentCampaignId != null) CampaignCatalog.byId(currentCampaignId + 1) else null,
+            abyssalAiScalar = if (overclocked) 1.22f else 1f,
+            abyssalGemMultiplier = if (overclocked) 1.5f else 1f,
+            overclocked = overclocked
         )
     }
 
@@ -717,7 +737,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             explored = initialExplored,
             timer = 180,
             sonarCharges = 2,
-            viewSize = 7,
+            viewSize = 9,
             baseVision = baseVision,
             currentVision = baseVision,
             isGauntlet = true,
@@ -757,7 +777,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         abyssalCumulativeScore: Int = 0,
         abyssalAiScalar: Float = 1f,
         abyssalGemMultiplier: Float = 1f,
-        abyssalParTimerOverride: Int? = null
+        abyssalParTimerOverride: Int? = null,
+        overclocked: Boolean = false
     ) {
         stopRaceLoops()
         val prof = profile.value
@@ -863,6 +884,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             boardSize = generated.boardSize
         ) ?: emptyList()).take(7)
 
+        val hasTntBlocks = generated.blocks.values.any { it.special == BlockSpecial.EXPLOSIVE }
+        val runChallenges = UltraChallengeFactory.generateForRun(
+            seed = seed,
+            isPractice = isPractice,
+            hasBeacons = generated.checkpoints.isNotEmpty(),
+            hasTnt = hasTntBlocks,
+            gemCount = generated.gems.size,
+            overclocked = overclocked
+        )
+
         val live = LiveRaceState(
             seed = seed,
             difficulty = difficulty,
@@ -902,7 +933,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             abyssalCumulativeScore = abyssalCumulativeScore,
             abyssalAiScalar = abyssalAiScalar,
             abyssalGemMultiplier = abyssalGemMultiplier,
-            liveBalance = activeLiveBalance
+            liveBalance = activeLiveBalance,
+            runChallenges = runChallenges,
+            ultraCharge = if (isPractice) 20 else 0,
+            isOverclocked = overclocked
         )
 
         _uiState.update {
@@ -957,6 +991,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             ""
         }
         val banner = when {
+            overclocked -> "⚡ OVERCLOCKED RUN (+50% 💎) • ${biome.wireName} ${generated.boardSize}×${generated.boardSize} vs ${rival.wireName}$beaconHint"
             abyssalFloor != null -> "🕳️ ABYSSAL FLOOR $abyssalFloor • ${biome.wireName} ${generated.boardSize}×${generated.boardSize} (${String.format(Locale.US, "%.2f", abyssalGemMultiplier)}× Gems)"
             ghostRacerName != null -> "👻 DAILY RANKED vs Ghost $ghostRacerName • ${biome.wireName}"
             campaignLevel != null -> "Lv.${campaignLevel.id} ${campaignLevel.title} • ${campaignLevel.archetype.label}$beaconHint"
@@ -1051,12 +1086,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun cycleZoom() {
         val lr = _uiState.value.liveRace ?: return
-        val next = when (lr.viewSize) {
-            7 -> 5
-            5 -> 9
-            9 -> 11
-            else -> 7
-        }
+        val stops = listOf(7, 9, 13, lr.boardSize).distinct()
+        val idx = stops.indexOf(lr.viewSize)
+        val next = if (idx >= 0) stops[(idx + 1) % stops.size] else 9
+        _uiState.update { it.copy(liveRace = lr.copy(viewSize = next)) }
+    }
+
+    fun toggleFullMap() {
+        val lr = _uiState.value.liveRace ?: return
+        val next = if (lr.viewSize >= lr.boardSize) 9 else lr.boardSize
         _uiState.update { it.copy(liveRace = lr.copy(viewSize = next)) }
     }
 
@@ -1185,6 +1223,74 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val nextSurgeCooldown = (lr.surgeCooldownTicks - 1).coerceAtLeast(0)
+        var nextRift = lr.activeGoldenRift?.let { rift ->
+            if (rift.remainingSec <= 1) null else rift.copy(remainingSec = rift.remainingSec - 1)
+        }
+        var nextBlocks = lr.blocks
+        val eventPopups = ArrayList<FloatingPopup>()
+
+        // Dynamic Subterranean World Events every 18s (Golden Rift Veins + Seismic Aftershocks)
+        if (lr.isPractice && !lr.isGauntlet && nextTick > 0 && nextTick % 18 == 0) {
+            val cycle = (nextTick / 18) % 2
+            if (cycle == 1 && nextRift == null) {
+                // Spawn a glowing Golden Rift Vein on an open corridor 4..11 tiles away
+                val candidates = ArrayList<GridPos>()
+                for (gy in 1 until lr.boardSize - 1) {
+                    for (gx in 1 until lr.boardSize - 1) {
+                        val k = "$gx,$gy"
+                        val d = abs(gx - lr.playerPos.x) + abs(gy - lr.playerPos.y)
+                        if (d in 4..11 &&
+                            !lr.blocks.containsKey(k) &&
+                            k != lr.finishPos.key &&
+                            k !in lr.lavaPuddles &&
+                            k !in lr.traps &&
+                            lr.checkpoints.none { it.key == k }
+                        ) {
+                            candidates.add(GridPos(gx, gy))
+                        }
+                    }
+                }
+                if (candidates.isNotEmpty()) {
+                    val chosen = candidates[(gameplayRng() * candidates.size).toInt().coerceIn(0, candidates.lastIndex)]
+                    val riftGems = if (lr.isOverclocked) 35 else 25
+                    val riftScore = if (lr.isOverclocked) 350 else 250
+                    nextRift = GoldenRiftEvent(
+                        pos = chosen,
+                        remainingSec = 16,
+                        totalSec = 16,
+                        rewardGems = riftGems,
+                        rewardScore = riftScore
+                    )
+                    fx.playGoldenRiftSpawn()
+                    eventPopups.add(nextPopup(chosen.x, chosen.y, "✨ GOLDEN RIFT!", isPositive = true))
+                    showToast("✨ GOLDEN RIFT VEIN OPENED! Reach the gold anomaly in 16s for +$riftGems💎 & +8s!")
+                }
+            } else if (cycle == 0) {
+                // Seismic Aftershock: fractures up to 4 nearby rocks down to 1 HP & primes 1 TNT block!
+                val nearbyRocks = lr.blocks.entries.filter { (k, b) ->
+                    val comma = k.indexOf(',')
+                    if (comma <= 0) false
+                    else {
+                        val bx = k.substring(0, comma).toIntOrNull() ?: return@filter false
+                        val by = k.substring(comma + 1).toIntOrNull() ?: return@filter false
+                        val d = abs(bx - lr.playerPos.x) + abs(by - lr.playerPos.y)
+                        d in 2..6 && b.special != BlockSpecial.LOCKED && b.special != BlockSpecial.HIDDEN
+                    }
+                }.take(4)
+                if (nearbyRocks.isNotEmpty()) {
+                    val mutableBlocks = lr.blocks.toMutableMap()
+                    nearbyRocks.forEachIndexed { idx, (k, b) ->
+                        val nextSpecial = if (idx == 0 && b.special == null) BlockSpecial.EXPLOSIVE else b.special
+                        mutableBlocks[k] = b.copy(hp = 1, special = nextSpecial)
+                    }
+                    nextBlocks = mutableBlocks
+                    fx.playExplosion()
+                    eventPopups.add(nextPopup(lr.playerPos.x, lr.playerPos.y, "🌋 AFTERSHOCK!", isPositive = true))
+                    showToast("🌋 SEISMIC AFTERSHOCK! Nearby rocks fractured to 1-HP + volatile TNT exposed!")
+                }
+            }
+        }
+
         val updated = lr.copy(
             tickCount = nextTick,
             timer = nextTimer,
@@ -1196,11 +1302,146 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             surgeCooldownTicks = nextSurgeCooldown,
             feverCharge = nextFeverCharge,
             feverRemainingSec = nextFeverSec,
-            overdriveActive = nextOverdrive
+            overdriveActive = nextOverdrive,
+            blocks = nextBlocks,
+            activeGoldenRift = nextRift,
+            popups = if (eventPopups.isEmpty()) lr.popups else (lr.popups + eventPopups).takeLast(10)
         )
         syncSoundtrackContext(updated, pausedOverride = false)
 
         _uiState.update { it.copy(liveRace = updated) }
+        if (eventPopups.isNotEmpty()) schedulePopupCleanup(eventPopups.map { it.id })
+    }
+
+    /**
+     * ULTRA OVERDRIVE: Fires a 3-Tile Directional Plasma Drill Beam straight ahead!
+     * Vaporizes every non-locked rock in a 3-tile corridor + flanking 1-HP seams,
+     * sweeps sand, grants +5s Time, +40 Stamina, 6s Shield, and massive chain score.
+     */
+    fun triggerUltraOverdrive() {
+        val lr = _uiState.value.liveRace ?: return
+        if (lr.status != RaceStatus.PLAYING || lr.paused) return
+        if (!lr.isPractice || lr.ultraCharge < 100) {
+            fx.playHazard()
+            showToast("⚡ Charge ULTRA Core to 100% via Crits, Shortcuts, Beacons & Challenges (${lr.ultraCharge}%)")
+            return
+        }
+
+        autoStepJob?.cancel()
+        val dirX = lr.facingDir.x.coerceIn(-1, 1).let { if (it == 0 && lr.facingDir.y == 0) 1 else it }
+        val dirY = lr.facingDir.y.coerceIn(-1, 1)
+        val perpX = -dirY
+        val perpY = dirX
+
+        val nextBlocks = lr.blocks.toMutableMap()
+        val nextSand = lr.sandDrifts.toMutableSet()
+        val beamPopups = ArrayList<FloatingPopup>()
+        var destroyed = 0
+        var actualLength = 0
+
+        for (step in 1..3) {
+            val tx = lr.playerPos.x + dirX * step
+            val ty = lr.playerPos.y + dirY * step
+            if (tx !in 1 until lr.boardSize - 1 || ty !in 1 until lr.boardSize - 1) break
+            actualLength = step
+            val key = "$tx,$ty"
+            nextSand.remove(key)
+            val blk = nextBlocks[key]
+            if (blk != null && blk.special != BlockSpecial.LOCKED) {
+                nextBlocks.remove(key)
+                destroyed++
+            }
+            // Flanking plasma splash shaves 1 HP off side walls
+            for (side in intArrayOf(-1, 1)) {
+                val fxX = tx + perpX * side
+                val fxY = ty + perpY * side
+                if (fxX in 1 until lr.boardSize - 1 && fxY in 1 until lr.boardSize - 1) {
+                    val fKey = "$fxX,$fxY"
+                    val fb = nextBlocks[fKey]
+                    if (fb != null && fb.special != BlockSpecial.LOCKED) {
+                        if (fb.hp <= 1) {
+                            nextBlocks.remove(fKey)
+                            destroyed++
+                        } else {
+                            nextBlocks[fKey] = fb.copy(hp = fb.hp - 1)
+                        }
+                    }
+                }
+            }
+        }
+
+        fx.playUltraBeam()
+        hitPulseSeq++
+        val feverMult = if (lr.feverRemainingSec > 0) 5 else 1
+        val ultraPts = (120 + destroyed * 35) * feverMult
+        beamPopups.add(nextPopup(lr.playerPos.x, lr.playerPos.y, "⚡ ULTRA BEAM! +$ultraPts", isPositive = true))
+        if (destroyed > 0) {
+            beamPopups.add(
+                nextPopup(
+                    (lr.playerPos.x + dirX * actualLength.coerceAtLeast(1)).coerceIn(1, lr.boardSize - 2),
+                    (lr.playerPos.y + dirY * actualLength.coerceAtLeast(1)).coerceIn(1, lr.boardSize - 2),
+                    "💥 VAPORIZED $destroyed!",
+                    isPositive = true
+                )
+            )
+        }
+
+        val challengeEval = if (destroyed > 0) {
+            UltraChallengeFactory.applyProgress(lr.runChallenges, ChallengeKind.ROCK_SHATTER, delta = destroyed)
+        } else {
+            null
+        }
+        var finalChallenges = challengeEval?.updated ?: lr.runChallenges
+        var bonusScore = 0
+        var bonusGems = 0
+        var bonusTime = 0
+        if (challengeEval != null) {
+            challengeEval.newlyCompleted.forEach { ch ->
+                bonusScore += ch.rewardScore
+                bonusGems += ch.rewardGems
+                bonusTime += 4
+                fx.playChallengeComplete(challengeEval.justCompletedAllThree)
+                beamPopups.add(nextPopup(lr.playerPos.x, lr.playerPos.y, "🏆 ${ch.title} +${ch.rewardGems}💎", isPositive = true))
+            }
+            if (challengeEval.justCompletedAllThree) {
+                bonusScore += 500
+                bonusGems += 50
+                showToast("🏆 TRIPLE CROWN! All 3 Challenges cleared (+50💎 & +500 Score)!")
+            }
+        }
+
+        val updated = lr.copy(
+            blocks = nextBlocks,
+            sandDrifts = nextSand,
+            ultraCharge = 0,
+            ultraBeamFx = UltraBeamFx(
+                origin = lr.playerPos,
+                dir = GridPos(dirX, dirY),
+                length = actualLength.coerceAtLeast(1),
+                pulseTick = hitPulseSeq
+            ),
+            score = lr.score + ultraPts + bonusScore,
+            timer = lr.timer + 5 + bonusTime,
+            stamina = min(100.0, lr.stamina + 40.0),
+            activePower = PowerupType.SHIELD,
+            powerUntilTick = lr.tickCount + 6,
+            brokenCount = lr.brokenCount + destroyed,
+            questBreakDone = lr.questBreakDone + destroyed,
+            runChallenges = finalChallenges,
+            challengeGemsEarned = lr.challengeGemsEarned + bonusGems,
+            hitPulseTick = hitPulseSeq,
+            lastHitPos = GridPos(
+                (lr.playerPos.x + dirX).coerceIn(0, lr.boardSize - 1),
+                (lr.playerPos.y + dirY).coerceIn(0, lr.boardSize - 1)
+            ),
+            lastHitExploded = true,
+            lastChainDepth = 3,
+            popups = (lr.popups + beamPopups).takeLast(10)
+        )
+        syncSoundtrackContext(updated, pausedOverride = false)
+        _uiState.update { it.copy(liveRace = updated) }
+        schedulePopupCleanup(beamPopups.map { it.id })
+        showToast("⚡ ULTRA PLASMA BEAM! Vaporized $destroyed walls • +5s Time & 6s Shield!")
     }
 
     /**
@@ -1260,46 +1501,78 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         val nextGauntletStep = if (lr.isGauntlet) gauntletController.currentStep.value else lr.gauntletStep
 
+        val surgeChallengeEval = UltraChallengeFactory.applyProgress(lr.runChallenges, ChallengeKind.SURGE_BLITZ, delta = 1)
+        var surgeBonusScore = 0
+        var surgeBonusGems = 0
+        var surgeBonusTimer = 0
+        var surgeExtraUltra = 10
+        val surgeChallengePopups = ArrayList<FloatingPopup>()
+        surgeChallengeEval.newlyCompleted.forEach { ch ->
+            surgeBonusScore += ch.rewardScore
+            surgeBonusGems += ch.rewardGems
+            surgeBonusTimer += 4
+            surgeExtraUltra += 30
+            fx.playChallengeComplete(surgeChallengeEval.justCompletedAllThree)
+            surgeChallengePopups.add(nextPopup(lr.playerPos.x, lr.playerPos.y, "🏆 ${ch.title} +${ch.rewardGems}💎", isPositive = true))
+        }
+        if (surgeChallengeEval.justCompletedAllThree) {
+            surgeBonusScore += 500
+            surgeBonusGems += 50
+            showToast("🏆 TRIPLE CROWN! All 3 Challenges cleared (+50💎 & +500 Score)!")
+        }
+
         if (frontBlock != null) {
             // Heavy Power Strike: shave 2 extra HP off the target block, then execute a mining swing!
             val updatedBlocks = lr.blocks.toMutableMap()
             val reducedHp = (frontBlock.hp - 2).coerceAtLeast(1)
             updatedBlocks[frontKey] = frontBlock.copy(hp = reducedHp)
             val pop = nextPopup(frontX, frontY, "⚡ POWER STRIKE!", isPositive = true)
+            val allPops = listOf(pop) + surgeChallengePopups
             _uiState.update {
                 it.copy(
                     liveRace = lr.copy(
                         blocks = updatedBlocks,
                         hiddenRevealed = lr.hiddenRevealed + frontKey,
                         stamina = (lr.stamina - 18.0).coerceAtLeast(0.0),
+                        score = lr.score + surgeBonusScore,
+                        timer = lr.timer + surgeBonusTimer,
+                        ultraCharge = (lr.ultraCharge + surgeExtraUltra).coerceAtMost(100),
+                        runChallenges = surgeChallengeEval.updated,
+                        challengeGemsEarned = lr.challengeGemsEarned + surgeBonusGems,
                         surgeCooldownTicks = 6,
                         surgePulseTick = hitPulseSeq,
                         gauntletStep = nextGauntletStep,
-                        popups = (lr.popups + pop).takeLast(10)
+                        popups = (lr.popups + allPops).takeLast(10)
                     )
                 )
             }
-            schedulePopupCleanup(listOf(pop.id))
+            schedulePopupCleanup(allPops.map { it.id })
             mineAt(GridPos(frontX, frontY))
             return
         }
 
         // Open Corridor / Sand Drift Dash: clear sand drift if present & dash up to 2 tiles forward!
         val pop = nextPopup(lr.playerPos.x, lr.playerPos.y, "⚡ SURGE DASH!", isPositive = true)
+        val allPops = listOf(pop) + surgeChallengePopups
         val clearedSand = lr.sandDrifts - frontKey - "${frontX + dirX},${frontY + dirY}"
         _uiState.update {
             it.copy(
                 liveRace = lr.copy(
                     sandDrifts = clearedSand,
                     stamina = (lr.stamina - 18.0).coerceAtLeast(0.0),
+                    score = lr.score + surgeBonusScore,
+                    timer = lr.timer + surgeBonusTimer,
+                    ultraCharge = (lr.ultraCharge + surgeExtraUltra).coerceAtMost(100),
+                    runChallenges = surgeChallengeEval.updated,
+                    challengeGemsEarned = lr.challengeGemsEarned + surgeBonusGems,
                     surgeCooldownTicks = 6,
                     surgePulseTick = hitPulseSeq,
                     gauntletStep = nextGauntletStep,
-                    popups = (lr.popups + pop).takeLast(10)
+                    popups = (lr.popups + allPops).takeLast(10)
                 )
             )
         }
-        schedulePopupCleanup(listOf(pop.id))
+        schedulePopupCleanup(allPops.map { it.id })
         tryMove(dirX, dirY)
         val afterFirst = _uiState.value.liveRace ?: return
         if (afterFirst.status == RaceStatus.PLAYING) {
@@ -1523,7 +1796,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             // - Tap explored rock block -> glide right up to it and strike it automatically!
             val tapKey = "$x,$y"
             val maxAutoSteps = if (lr.isPractice) 12 else 5
-            if (tapKey in lr.explored && dist <= maxAutoSteps) {
+            if (dist <= maxAutoSteps) {
                 val tappedBlock = lr.blocks[tapKey]
                 if (tappedBlock == null) {
                     val miniPath = MazeGenerator.bfsPath(
@@ -1855,6 +2128,70 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             showToast("🔒 Finish Portal sealed! Capture $remainingCount remaining Relay Beacon(s).")
         }
 
+        // Claim active Golden Rift Vein Anomaly if player steps on it!
+        var nextGoldenRift = lr.activeGoldenRift
+        var nextRiftsClaimed = lr.riftsClaimed
+        var nextUltraCharge = lr.ultraCharge
+        var nextChallengeGems = lr.challengeGemsEarned
+        var nextChallenges = lr.runChallenges
+        val gemsPickedThisMove = nextGemsCollected - lr.gemsCollected
+        if (gemsPickedThisMove > 0 && lr.isPractice) {
+            nextUltraCharge = (nextUltraCharge + gemsPickedThisMove * 6).coerceAtMost(100)
+        }
+        if (hitUncapturedBeacon && lr.isPractice) {
+            nextUltraCharge = (nextUltraCharge + 25).coerceAtMost(100)
+        }
+        if (nextGoldenRift != null && curPos == nextGoldenRift.pos) {
+            val claimed = nextGoldenRift
+            nextGoldenRift = null
+            nextRiftsClaimed++
+            nextScore += claimed.rewardScore * feverMult
+            nextChallengeGems += claimed.rewardGems
+            nextTimer += 8
+            nextStamina = 100.0
+            nextUltraCharge = (nextUltraCharge + 35).coerceAtMost(100)
+            fx.playChallengeComplete(tripleCrown = true)
+            movedSoundPlayed = true
+            newPopups.add(nextPopup(px, py, "✨ RIFT +${claimed.rewardGems}💎 +8s!", isPositive = true))
+            showToast("✨ GOLDEN RIFT CLAIMED! +${claimed.rewardGems}💎, +8s Time, Full Stamina & +35% ULTRA!")
+        }
+
+        // Evaluate live Run Challenges for Gems & First-to-Beacon
+        if (gemsPickedThisMove > 0) {
+            val eval = UltraChallengeFactory.applyProgress(nextChallenges, ChallengeKind.GEM_HARVEST, delta = gemsPickedThisMove)
+            nextChallenges = eval.updated
+            eval.newlyCompleted.forEach { ch ->
+                nextScore += ch.rewardScore
+                nextChallengeGems += ch.rewardGems
+                nextTimer += 4
+                if (lr.isPractice) nextUltraCharge = (nextUltraCharge + 30).coerceAtMost(100)
+                fx.playChallengeComplete(eval.justCompletedAllThree)
+                newPopups.add(nextPopup(px, py, "🏆 ${ch.title} +${ch.rewardGems}💎", isPositive = true))
+            }
+            if (eval.justCompletedAllThree) {
+                nextScore += 500
+                nextChallengeGems += 50
+                showToast("🏆 TRIPLE CROWN! All 3 Challenges cleared (+50💎 & +500 Score)!")
+            }
+        }
+        if (hitUncapturedBeacon && curKey !in lr.rivalCheckpointsCleared) {
+            val eval = UltraChallengeFactory.applyProgress(nextChallenges, ChallengeKind.BEACON_FIRST, delta = 1)
+            nextChallenges = eval.updated
+            eval.newlyCompleted.forEach { ch ->
+                nextScore += ch.rewardScore
+                nextChallengeGems += ch.rewardGems
+                nextTimer += 4
+                if (lr.isPractice) nextUltraCharge = (nextUltraCharge + 30).coerceAtMost(100)
+                fx.playChallengeComplete(eval.justCompletedAllThree)
+                newPopups.add(nextPopup(px, py, "🏆 ${ch.title} +${ch.rewardGems}💎", isPositive = true))
+            }
+            if (eval.justCompletedAllThree) {
+                nextScore += 500
+                nextChallengeGems += 50
+                showToast("🏆 TRIPLE CROWN! All 3 Challenges cleared (+50💎 & +500 Score)!")
+            }
+        }
+
         if (!movedSoundPlayed) fx.playStep()
 
         recordedTickInputs.add(ReplayTickInput(direction = MoveDir.fromDelta(dx, dy)))
@@ -1887,6 +2224,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             feverRemainingSec = nextFeverSec,
             overdriveActive = nextOverdrive,
             gauntletStep = nextGauntletStep,
+            runChallenges = nextChallenges,
+            challengeGemsEarned = nextChallengeGems,
+            ultraCharge = nextUltraCharge,
+            activeGoldenRift = nextGoldenRift,
+            riftsClaimed = nextRiftsClaimed,
             popups = (lr.popups + newPopups).takeLast(10)
         )
 
@@ -2009,6 +2351,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val nextCombo = lr.combo + 1
         val nextBestCombo = max(lr.bestCombo, nextCombo)
         val nextCritStreak = if (landedPrecisionCrit) lr.critStreak + 1 else 0
+        val nextTotalCrits = if (landedPrecisionCrit) lr.totalCritsLanded + 1 else lr.totalCritsLanded
         var nextScore = lr.score
         if (nextCombo > 2) nextScore += nextCombo
         if (landedPrecisionCrit) {
@@ -2177,14 +2520,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
-            if (!specialFxPlayed) fx.playBlockBreak(block.kind, nextCombo)
+            if (!specialFxPlayed && !landedPrecisionCrit) fx.playBlockBreak(block.kind, nextCombo)
         } else {
             nextBlocks[key] = block.copy(hp = remainingHp)
-            fx.playMineHit(block.kind, nextCombo, remainingHp, block.max)
+            if (!landedPrecisionCrit) fx.playMineHit(block.kind, nextCombo, remainingHp, block.max)
         }
 
-        // Precision Crit feedback & Fever surge
+        // Precision Crit feedback, dedicated harmonic chime & Fever surge
         if (landedPrecisionCrit) {
+            fx.playPrecisionCrit(nextCritStreak)
             if (lr.isPractice && nextFeverSec == 0) {
                 nextFeverCharge = (nextFeverCharge + 14).coerceAtMost(100)
             }
@@ -2213,6 +2557,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val tilesSaved = if (openDistAfter != null) openDistBefore - openDistAfter else 0
             if (tilesSaved >= 3) {
                 nextShortcutsCarved++
+                fx.playShortcutCut(tilesSaved)
                 if (lr.isPractice) {
                     val shortcutBonus = (tilesSaved * 15) * feverScoreMult
                     nextScore += shortcutBonus
@@ -2262,6 +2607,42 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         val nextGauntletStep = if (lr.isGauntlet) gauntletController.currentStep.value else lr.gauntletStep
 
+        // Update Live Run Challenges & ULTRA Plasma Core charge from skilled mining!
+        var nextChallenges = lr.runChallenges
+        var nextChallengeGems = lr.challengeGemsEarned
+        var nextUltraCharge = lr.ultraCharge
+        val brokenDelta = (nextBroken - lr.brokenCount).coerceAtLeast(0)
+        val carvedShortcutNow = nextShortcutsCarved > lr.shortcutsCarved
+        if (lr.isPractice) {
+            if (landedPrecisionCrit) nextUltraCharge = (nextUltraCharge + 22).coerceAtMost(100)
+            if (carvedShortcutNow) nextUltraCharge = (nextUltraCharge + 25).coerceAtMost(100)
+            if (didExplode) nextUltraCharge = (nextUltraCharge + 18).coerceAtMost(100)
+            if (brokenDelta > 0) nextUltraCharge = (nextUltraCharge + brokenDelta * 4).coerceAtMost(100)
+        }
+
+        fun applyMiningChallenge(kind: ChallengeKind, delta: Int = 0, absoluteValue: Int? = null) {
+            val eval = UltraChallengeFactory.applyProgress(nextChallenges, kind, delta = delta, absoluteValue = absoluteValue)
+            nextChallenges = eval.updated
+            eval.newlyCompleted.forEach { ch ->
+                nextScore += ch.rewardScore
+                nextChallengeGems += ch.rewardGems
+                nextTimer += 4
+                if (lr.isPractice) nextUltraCharge = (nextUltraCharge + 30).coerceAtMost(100)
+                fx.playChallengeComplete(eval.justCompletedAllThree)
+                newPopups.add(nextPopup(target.x, target.y, "🏆 ${ch.title} +${ch.rewardGems}💎", isPositive = true))
+            }
+            if (eval.justCompletedAllThree) {
+                nextScore += 500
+                nextChallengeGems += 50
+                showToast("🏆 TRIPLE CROWN! All 3 Challenges cleared (+50💎 & +500 Score)!")
+            }
+        }
+        if (landedPrecisionCrit) applyMiningChallenge(ChallengeKind.PRECISION_CRITS, delta = 1)
+        if (carvedShortcutNow) applyMiningChallenge(ChallengeKind.SHORTCUT_BREACH, delta = 1)
+        if (brokenDelta > 0) applyMiningChallenge(ChallengeKind.ROCK_SHATTER, delta = brokenDelta)
+        if (didExplode) applyMiningChallenge(ChallengeKind.TNT_DETONATE, delta = 1)
+        applyMiningChallenge(ChallengeKind.COMBO_CHAIN, absoluteValue = nextCombo)
+
         val updatedRace = lr.copy(
             blocks = nextBlocks,
             facingDir = GridPos(moveDx, moveDy),
@@ -2270,6 +2651,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             critWindowStartMs = nextCritStart,
             critWindowEndMs = nextCritEnd,
             critStreak = nextCritStreak,
+            totalCritsLanded = nextTotalCrits,
             shortcutsCarved = nextShortcutsCarved,
             hitPulseTick = hitPulseSeq,
             lastHitPos = target,
@@ -2291,6 +2673,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             questBreakDone = nextQuestBreak,
             hasKey = nextHasKey,
             gauntletStep = nextGauntletStep,
+            runChallenges = nextChallenges,
+            challengeGemsEarned = nextChallengeGems,
+            ultraCharge = nextUltraCharge,
             popups = (lr.popups + newPopups).takeLast(10)
         )
         syncSoundtrackContext(updatedRace, pausedOverride = false)
@@ -2335,13 +2720,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         val prof = profile.value
 
-        // Harvester upgrade + Founder Pack (+15%) + Abyssal Depth Floor Multiplier multiply wallet gem payout
+        // Harvester + Founder (+15%) + Win Streak (+10%/win up to +50%) + Abyssal/Overclock Multiplier + Challenge Bounties!
         val baseWalletGems = 12 + (race.gemsCollected * 2) + (race.brokenCount / 2)
         val harvesterMult = 1.0 + (prof.harvesterLevel * 0.20)
         val founderMult = if (prof.founderPackOwned) 1.15 else 1.0
-        val abyssalMult = if (race.abyssalFloor != null) race.abyssalGemMultiplier.toDouble() else 1.0
+        val streakMult = 1.0 + (prof.streak.coerceAtMost(5) * 0.10)
+        val modeMult = if (race.abyssalFloor != null || race.isOverclocked) race.abyssalGemMultiplier.toDouble() else 1.0
         val gauntletBonus = if (race.isGauntlet && !prof.gauntletCompleted) 50 else 0
-        val walletGemsEarned = ceil(baseWalletGems * harvesterMult * founderMult * abyssalMult).toInt() + gauntletBonus
+        val walletGemsEarned = ceil(baseWalletGems * harvesterMult * founderMult * streakMult * modeMult).toInt() +
+            gauntletBonus +
+            race.challengeGemsEarned
 
         val breakdown = ScoreBreakdown(
             totalScore = totalScore,

@@ -50,12 +50,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.credentials.CredentialManager
 import com.example.cloud.AuthScreen
 import com.example.cloud.CloudRepository
+import com.example.cloud.CloudUiState
+import com.example.cloud.GuestModePrefs
 import com.example.cloud.PvpRoomStatus
 import com.example.cloud.authStateFlow
+import com.example.cloud.onGoogleSignInClicked
 import com.example.cloud.signOutFromGoogle
 import com.example.engine.DeterministicRng
+import com.example.engine.LiveBalanceConfig
 import com.example.engine.Replay16BitCodec
 import com.example.i18n.AppLanguage
 import com.example.i18n.AppStrings
@@ -137,19 +142,54 @@ class MainActivity : ComponentActivity() {
 /**
  * Navigation-Level Auth Gate:
  * Ensures zero Firestore queries or listeners attach before Google Sign-In resolves,
- * and keys all cloud ViewModels & state cleanly by authenticated UID.
+ * while allowing instant local-only Guest Mode backed exclusively by Room SQLite.
  */
 @Composable
 private fun MazeMinerAuthGate(
     activity: Activity,
     gameViewModel: GameViewModel
 ) {
+    val context = LocalContext.current
     val auth = Firebase.auth
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
     val user = currentUser
+    var isGuestMode by remember { mutableStateOf(GuestModePrefs.isGuestEnabled(context)) }
 
-    if (user == null) {
-        AuthScreen(onAuthSuccess = {})
+    // Automatically exit guest flag as soon as Google Sign-In succeeds
+    LaunchedEffect(user?.uid) {
+        if (user != null && isGuestMode) {
+            GuestModePrefs.setGuestEnabled(context, false)
+            isGuestMode = false
+        }
+    }
+
+    if (user == null && !isGuestMode) {
+        AuthScreen(
+            onAuthSuccess = {
+                GuestModePrefs.setGuestEnabled(context, false)
+                isGuestMode = false
+            },
+            onContinueAsGuest = {
+                GuestModePrefs.setGuestEnabled(context, true)
+                isGuestMode = true
+            }
+        )
+    } else if (user == null) {
+        // Local-only Guest Mode: zero CloudArenaViewModel / zero Firestore reads or writes
+        key("guest_local_session") {
+            MazeMinerRoot(
+                activity = activity,
+                isGuest = true,
+                currentUserId = "",
+                currentUserDisplayName = "Guest Miner",
+                viewModel = gameViewModel,
+                cloudViewModel = null,
+                onExitGuestToAuth = {
+                    GuestModePrefs.setGuestEnabled(context, false)
+                    isGuestMode = false
+                }
+            )
+        }
     } else {
         val uid = user.uid
         val displayName = user.displayName?.trim()?.take(40)?.ifBlank { "Miner" } ?: "Miner"
@@ -173,10 +213,12 @@ private fun MazeMinerAuthGate(
             )
             MazeMinerRoot(
                 activity = activity,
+                isGuest = false,
                 currentUserId = uid,
                 currentUserDisplayName = displayName,
                 viewModel = gameViewModel,
-                cloudViewModel = cloudViewModel
+                cloudViewModel = cloudViewModel,
+                onExitGuestToAuth = {}
             )
         }
     }
@@ -185,13 +227,16 @@ private fun MazeMinerAuthGate(
 @Composable
 private fun MazeMinerRoot(
     activity: Activity,
+    isGuest: Boolean,
     currentUserId: String,
     currentUserDisplayName: String,
     viewModel: GameViewModel,
-    cloudViewModel: CloudArenaViewModel
+    cloudViewModel: CloudArenaViewModel?,
+    onExitGuestToAuth: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val profile by viewModel.profile.collectAsStateWithLifecycle()
@@ -199,15 +244,83 @@ private fun MazeMinerRoot(
     val campaignProgress by viewModel.campaignProgress.collectAsStateWithLifecycle()
     val billingState by viewModel.billingState.collectAsStateWithLifecycle()
 
-    val cloudProfileState by cloudViewModel.cloudProfileState.collectAsStateWithLifecycle()
-    val openPvpRoomsState by cloudViewModel.openPvpRoomsState.collectAsStateWithLifecycle()
-    val communitySeedsState by cloudViewModel.communitySeedsState.collectAsStateWithLifecycle()
-    val dailyGhostsState by cloudViewModel.dailyGhostsState.collectAsStateWithLifecycle()
-    val abyssalLeaderboardState by cloudViewModel.abyssalLeaderboardState.collectAsStateWithLifecycle()
-    val liveBalanceConfig by cloudViewModel.liveBalanceConfig.collectAsStateWithLifecycle()
-    val activePvpRoom by cloudViewModel.activePvpRoom.collectAsStateWithLifecycle()
-    val isCloudSyncing by cloudViewModel.isSyncing.collectAsStateWithLifecycle()
-    val cloudStatusMsg by cloudViewModel.statusMessage.collectAsStateWithLifecycle()
+    val cloudProfileState = if (cloudViewModel != null) {
+        cloudViewModel.cloudProfileState.collectAsStateWithLifecycle().value
+    } else {
+        CloudUiState.Success(null)
+    }
+    val openPvpRoomsState = if (cloudViewModel != null) {
+        cloudViewModel.openPvpRoomsState.collectAsStateWithLifecycle().value
+    } else {
+        CloudUiState.Success(emptyList())
+    }
+    val communitySeedsState = if (cloudViewModel != null) {
+        cloudViewModel.communitySeedsState.collectAsStateWithLifecycle().value
+    } else {
+        CloudUiState.Success(emptyList())
+    }
+    val dailyGhostsState = if (cloudViewModel != null) {
+        cloudViewModel.dailyGhostsState.collectAsStateWithLifecycle().value
+    } else {
+        CloudUiState.Success(emptyList())
+    }
+    val abyssalLeaderboardState = if (cloudViewModel != null) {
+        cloudViewModel.abyssalLeaderboardState.collectAsStateWithLifecycle().value
+    } else {
+        CloudUiState.Success(emptyList())
+    }
+    val liveBalanceConfig = if (cloudViewModel != null) {
+        cloudViewModel.liveBalanceConfig.collectAsStateWithLifecycle().value
+    } else {
+        LiveBalanceConfig()
+    }
+    val activePvpRoom = if (cloudViewModel != null) {
+        cloudViewModel.activePvpRoom.collectAsStateWithLifecycle().value
+    } else {
+        null
+    }
+    val isCloudSyncing = if (cloudViewModel != null) {
+        cloudViewModel.isSyncing.collectAsStateWithLifecycle().value
+    } else {
+        false
+    }
+    val cloudStatusMsg = if (cloudViewModel != null) {
+        cloudViewModel.statusMessage.collectAsStateWithLifecycle().value
+    } else {
+        null
+    }
+
+    var localAuthToast by remember { mutableStateOf<String?>(null) }
+    var isUpgradingFromGuest by remember { mutableStateOf(false) }
+
+    LaunchedEffect(localAuthToast) {
+        if (localAuthToast != null) {
+            kotlinx.coroutines.delay(3200L)
+            localAuthToast = null
+        }
+    }
+
+    val triggerGoogleUpgrade: () -> Unit = {
+        if (!isUpgradingFromGuest) {
+            isUpgradingFromGuest = true
+            onGoogleSignInClicked(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = {
+                    isUpgradingFromGuest = false
+                    localAuthToast = "Signed in with Google! Syncing local progress to Cloud..."
+                },
+                onAuthError = { msg ->
+                    isUpgradingFromGuest = false
+                    localAuthToast = msg
+                },
+                scope = scope,
+                onAuthCancelled = {
+                    isUpgradingFromGuest = false
+                }
+            )
+        }
+    }
 
     var initialCloudSyncDone by remember(currentUserId) { mutableStateOf(false) }
     var launchedPvpRoomId by remember(currentUserId) { mutableStateOf<String?>(null) }
@@ -220,11 +333,12 @@ private fun MazeMinerRoot(
         viewModel.updateLiveBalanceConfig(liveBalanceConfig)
     }
 
-    // Initial silent cross-device cloud save merge on sign-in
-    LaunchedEffect(currentUserId, profile.id) {
+    // Initial silent cross-device cloud save merge on sign-in (authenticated only)
+    LaunchedEffect(cloudViewModel, currentUserId, profile.id) {
+        val cvm = cloudViewModel ?: return@LaunchedEffect
         if (!initialCloudSyncDone) {
             initialCloudSyncDone = true
-            cloudViewModel.syncCloudProfile(
+            cvm.syncCloudProfile(
                 localProfile = profile,
                 localCampaign = campaignProgress,
                 silent = true
@@ -237,6 +351,7 @@ private fun MazeMinerRoot(
     // Auto-launch Live PvP match when hosted/joined room turns ACTIVE and sync opponent telemetry
     LaunchedEffect(activePvpRoom) {
         val room = activePvpRoom ?: return@LaunchedEffect
+        if (currentUserId.isBlank()) return@LaunchedEffect
         if (room.parsedStatus() == PvpRoomStatus.ACTIVE) {
             if (launchedPvpRoomId != room.id && uiState.liveRace?.pvpRoomId != room.id) {
                 launchedPvpRoomId = room.id
@@ -252,16 +367,18 @@ private fun MazeMinerRoot(
     // Push live player coordinates/score/beacons & match completion to Firestore during Live PvP
     val liveRace = uiState.liveRace
     LaunchedEffect(
+        cloudViewModel,
         liveRace?.pvpRoomId,
         liveRace?.playerPos,
         liveRace?.score,
         liveRace?.playerCheckpointsCleared?.size,
         liveRace?.status
     ) {
+        val cvm = cloudViewModel ?: return@LaunchedEffect
         val lr = liveRace ?: return@LaunchedEffect
         val roomId = lr.pvpRoomId ?: return@LaunchedEffect
         if (lr.status == RaceStatus.PLAYING) {
-            cloudViewModel.pushLivePvpTelemetry(
+            cvm.pushLivePvpTelemetry(
                 roomId = roomId,
                 asHost = lr.pvpAsHost,
                 x = lr.playerPos.x,
@@ -273,7 +390,7 @@ private fun MazeMinerRoot(
             finalizedPvpRoomId = roomId
             val wonMatch = lr.status == RaceStatus.WON
             if (wonMatch) {
-                cloudViewModel.finishLivePvpMatch(
+                cvm.finishLivePvpMatch(
                     roomId = roomId,
                     asHost = lr.pvpAsHost,
                     x = lr.playerPos.x,
@@ -282,7 +399,7 @@ private fun MazeMinerRoot(
                     beacons = lr.playerCheckpointsCleared.size
                 )
             }
-            cloudViewModel.syncCloudProfile(
+            cvm.syncCloudProfile(
                 localProfile = profile,
                 localCampaign = campaignProgress,
                 pvpWinDelta = if (wonMatch) 1 else 0,
@@ -295,10 +412,11 @@ private fun MazeMinerRoot(
     }
 
     // Auto-backup Cloud Save & upload Daily Ranked PB Ghosts / Abyssal Depth runs on finish
-    LaunchedEffect(liveRace?.status, liveRace?.compressedReplay16Bit, liveRace?.abyssalFingerprint) {
+    LaunchedEffect(cloudViewModel, liveRace?.status, liveRace?.compressedReplay16Bit, liveRace?.abyssalFingerprint) {
+        val cvm = cloudViewModel ?: return@LaunchedEffect
         val lr = liveRace ?: return@LaunchedEffect
         if (lr.status != RaceStatus.PLAYING && lr.pvpRoomId == null) {
-            cloudViewModel.syncCloudProfile(
+            cvm.syncCloudProfile(
                 localProfile = profile,
                 localCampaign = campaignProgress,
                 silent = true
@@ -320,7 +438,7 @@ private fun MazeMinerRoot(
                             clearTimeMs = safeClearMs,
                             base64Replay = replay16
                         )
-                        cloudViewModel.submitDailyRankedGhost(
+                        cvm.submitDailyRankedGhost(
                             dateKey = dateKey,
                             score = lr.score,
                             clearTimeMs = safeClearMs,
@@ -337,7 +455,7 @@ private fun MazeMinerRoot(
                     val abyssKey = "$rootSeed|$floor|${lr.abyssalCumulativeScore}"
                     if (lastSubmittedAbyssKey != abyssKey) {
                         lastSubmittedAbyssKey = abyssKey
-                        cloudViewModel.submitAbyssalRun(
+                        cvm.submitAbyssalRun(
                             highestFloor = floor,
                             totalScore = lr.abyssalCumulativeScore,
                             runRootSeed = rootSeed,
@@ -351,9 +469,9 @@ private fun MazeMinerRoot(
 
     // Surface CloudArenaViewModel status messages inside the unified toast pill
     LaunchedEffect(cloudStatusMsg) {
-        val msg = cloudStatusMsg ?: return@LaunchedEffect
+        if (cloudStatusMsg == null) return@LaunchedEffect
         kotlinx.coroutines.delay(3200L)
-        cloudViewModel.consumeStatusMessage()
+        cloudViewModel?.consumeStatusMessage()
     }
 
     val currentLang = AppLanguage.fromCode(profile.languageCode)
@@ -395,6 +513,8 @@ private fun MazeMinerRoot(
                     profile = profile,
                     campaignProgress = campaignProgress,
                     dailySeed = uiState.seedInput,
+                    isGuest = isGuest,
+                    onSignInWithGoogle = triggerGoogleUpgrade,
                     onPlayExpedition = viewModel::startNextPlayableCampaignLevel,
                     onQuickPlayBoard = viewModel::startBoardQuickPlay,
                     onPlayDaily = { viewModel.startRace(practice = false) },
@@ -416,17 +536,20 @@ private fun MazeMinerRoot(
                             onMove = viewModel::tryMove,
                             onMineTarget = viewModel::mineTarget,
                             onMinerSurge = viewModel::triggerMinerSurge,
+                            onTriggerUltra = viewModel::triggerUltraOverdrive,
                             onSonar = viewModel::triggerSonar,
                             onCycleZoom = viewModel::cycleZoom,
+                            onToggleFullMap = viewModel::toggleFullMap,
                             onTogglePause = viewModel::togglePause,
                             onToggleSound = viewModel::toggleSound,
                             onToggleMusic = viewModel::toggleMusic,
                             onPlayAgain = viewModel::replayCurrentRace,
                             onNextRace = viewModel::startNextRace,
+                            onOverclockNextRace = viewModel::startOverclockedNextRace,
                             onOpenTutorial = { viewModel.setTutorialVisible(true) },
                             onExitToHub = {
                                 if (live.pvpRoomId != null) {
-                                    cloudViewModel.leaveActivePvpRoom()
+                                    cloudViewModel?.leaveActivePvpRoom()
                                     launchedPvpRoomId = null
                                     viewModel.openHub(HubTab.CLOUD)
                                 } else {
@@ -473,6 +596,9 @@ private fun MazeMinerRoot(
                     onToggleDpad = viewModel::toggleShowDpad,
                     onTestServer = viewModel::checkRemoteServerHealth,
                     onOpenTutorial = { viewModel.setTutorialVisible(true) },
+                    isGuest = isGuest,
+                    isSigningIn = isUpgradingFromGuest,
+                    onSignInWithGoogle = triggerGoogleUpgrade,
                     currentUserId = currentUserId,
                     currentUserDisplayName = currentUserDisplayName,
                     cloudProfileState = cloudProfileState,
@@ -484,7 +610,7 @@ private fun MazeMinerRoot(
                     activePvpRoom = activePvpRoom,
                     isCloudSyncing = isCloudSyncing,
                     onSyncCloudNow = {
-                        cloudViewModel.syncCloudProfile(
+                        cloudViewModel?.syncCloudProfile(
                             localProfile = profile,
                             localCampaign = campaignProgress,
                             silent = false
@@ -493,13 +619,19 @@ private fun MazeMinerRoot(
                         }
                     },
                     onSignOut = {
-                        cloudViewModel.leaveActivePvpRoom()
-                        signOutFromGoogle(context = context, scope = scope)
+                        if (isGuest) {
+                            onExitGuestToAuth()
+                        } else {
+                            cloudViewModel?.leaveActivePvpRoom()
+                            signOutFromGoogle(context = context, scope = scope)
+                        }
                     },
-                    onHostPvpRoom = cloudViewModel::hostPvpRoom,
-                    onJoinPvpRoom = cloudViewModel::joinPvpRoom,
-                    onJoinPvpByCode = cloudViewModel::joinPvpRoomByCode,
-                    onCancelWaitingRoom = cloudViewModel::cancelActiveWaitingRoom,
+                    onHostPvpRoom = { seed, biome, size, diff ->
+                        cloudViewModel?.hostPvpRoom(seed, biome, size, diff)
+                    },
+                    onJoinPvpRoom = { room -> cloudViewModel?.joinPvpRoom(room) },
+                    onJoinPvpByCode = { code -> cloudViewModel?.joinPvpRoomByCode(code) },
+                    onCancelWaitingRoom = { cloudViewModel?.cancelActiveWaitingRoom() },
                     onLaunchActivePvpMatch = { room ->
                         launchedPvpRoomId = room.id
                         viewModel.startPvpRace(room, currentUserId)
@@ -507,7 +639,7 @@ private fun MazeMinerRoot(
                     onStartAbyssalDescent = { viewModel.startAbyssalDescent() },
                     onPlayDailyGhost = { ghost -> viewModel.startDailyWithGhost(ghost) },
                     onPublishCommunitySeed = { title, seed, biome, size, diff, strategic, onDone ->
-                        cloudViewModel.publishCommunitySeed(
+                        cloudViewModel?.publishCommunitySeed(
                             title = title,
                             seed = seed,
                             biome = biome,
@@ -519,11 +651,11 @@ private fun MazeMinerRoot(
                         )
                     },
                     onPlayCommunitySeed = { seed ->
-                        cloudViewModel.onPlayCommunitySeed(seed)
+                        cloudViewModel?.onPlayCommunitySeed(seed)
                         viewModel.startCommunitySeedRace(seed)
                     },
-                    onUpvoteCommunitySeed = cloudViewModel::upvoteCommunitySeed,
-                    onDeleteCommunitySeed = cloudViewModel::deleteCommunitySeed
+                    onUpvoteCommunitySeed = { seed -> cloudViewModel?.upvoteCommunitySeed(seed) },
+                    onDeleteCommunitySeed = { seed -> cloudViewModel?.deleteCommunitySeed(seed) }
                 )
             }
 
@@ -544,7 +676,7 @@ private fun MazeMinerRoot(
             }
 
             // Floating Toast Feedback Pill (Unified local + cloud notifications)
-            val activeToast = uiState.toastMessage ?: cloudStatusMsg
+            val activeToast = uiState.toastMessage ?: localAuthToast ?: cloudStatusMsg
             AnimatedVisibility(
                 visible = activeToast != null,
                 enter = fadeIn() + slideInVertically { it / 2 },

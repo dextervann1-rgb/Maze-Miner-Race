@@ -17,9 +17,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
@@ -79,6 +82,10 @@ fun SettingsHubTab(
     profile: PlayerProfileEntity,
     campaignProgress: List<CampaignProgressEntity>,
     remoteServerStatus: String?,
+    isGuest: Boolean,
+    displayName: String,
+    onSignInWithGoogle: () -> Unit,
+    onSignOut: () -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
     onToggleSound: () -> Unit,
     onToggleMusic: () -> Unit,
@@ -105,6 +112,104 @@ fun SettingsHubTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Account & Guest Mode Status Card
+        item {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = ObsidianCard,
+                border = BorderStroke(
+                    1.2.dp,
+                    if (isGuest) CrystalCyan.copy(alpha = 0.55f) else EmeraldGem.copy(alpha = 0.55f)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_account_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = if (isGuest) Icons.Filled.PersonOutline else Icons.Filled.CloudDone,
+                                contentDescription = null,
+                                tint = if (isGuest) CrystalCyan else EmeraldGem,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = if (isGuest) "Guest Mode (Local Save)" else displayName,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = if (isGuest) {
+                                        "Playing offline — link Google anytime to merge progress"
+                                    } else {
+                                        "Signed in with Google • Cloud Save Active"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isGuest) CrystalCyan else EmeraldGem
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (isGuest) {
+                            Button(
+                                onClick = onSignInWithGoogle,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = ForgedGold,
+                                    contentColor = ObsidianDeep
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_guest_google_signin_button")
+                            ) {
+                                Icon(Icons.Filled.CloudSync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Sign in with Google", fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onSignOut,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, ObsidianBorder),
+                            modifier = Modifier
+                                .then(if (isGuest) Modifier else Modifier.fillMaxWidth())
+                                .testTag("settings_sign_out_button")
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Logout,
+                                contentDescription = null,
+                                tint = TextSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isGuest) "Sign-In Screen" else "Sign Out",
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Flagship Game Bio, Feature Matrix & Dexter Lamar Vann Studio Showcase
         item {
             Surface(
@@ -162,7 +267,7 @@ fun SettingsHubTab(
                     }
 
                     Text(
-                        text = "Carve tactical shortcuts through braided subterranean labyrinths in multi-leg strategic circuit races against adaptive BFS Cyber-Driller rivals. Sync quadrant Relay Beacons to unseal deep randomized Finish Portals across 5 atmospheric biomes—Volcanic lava puddles & embers, Arctic ice slides, Desert sand drifts, Bioluminescent caverns, and Arcane ruins—spanning 20 progressive levels, 5 unlocked boards (15×15 up to 29×29 Grand Labyrinth), 6 unlockable abilities, Fever 5× & Chain Blasts, live tactical radar, adaptive synthwave audio, and 0-tolerance SHA-256 verified daily competition.",
+                        text = "Carve tactical shortcuts through braided subterranean labyrinths in high-speed circuit races against adaptive BFS Cyber-Driller rivals and holographic 16-bit Ghost Racers. Sync Quadrant Relay Beacons to unseal randomized Finish Portals across 5 atmospheric biomes—Desert sand drifts, Arctic ice slides, Volcanic lava puddles, Bioluminescent caverns, and Arcane ruins. Master continuous thumb-glide mining, timed Precision Crit strikes, BFS Shortcut Breaches, Kinetic Surge dashes, Fever 5× & Chain TNT detonations across 20 Expedition levels, Endless Abyssal Depth, Live PvP Rooms, and 0-tolerance SHA-256 Daily Ranked competition.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -171,15 +276,15 @@ fun SettingsHubTab(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        BioFeatureChip("Braided Maze + Beacons", ForgedGold, Modifier.weight(1f))
-                        BioFeatureChip("20 Levels • 5 Boards", CrystalCyan, Modifier.weight(1f))
-                        BioFeatureChip("SHA-256 Anti-Cheat", EmeraldGem, Modifier.weight(1f))
+                        BioFeatureChip("Precision Crits + Cuts", ForgedGold, Modifier.weight(1f))
+                        BioFeatureChip("20 Levels + Abyssal ∞", CrystalCyan, Modifier.weight(1f))
+                        BioFeatureChip("Fixed-Pt SHA-256", EmeraldGem, Modifier.weight(1f))
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        BioFeatureChip("Adaptive 4-Rival AI", CrystalCyan, Modifier.weight(1f))
+                        BioFeatureChip("16-Bit RLE Ghosts", CrystalCyan, Modifier.weight(1f))
                         BioFeatureChip("Fever 5× + Chain TNT", ForgedGold, Modifier.weight(1f))
                         BioFeatureChip("11 Languages + RTL", EmeraldGem, Modifier.weight(1f))
                     }
@@ -187,9 +292,9 @@ fun SettingsHubTab(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        BioFeatureChip("60fps 2.5D Canvas", EmeraldGem, Modifier.weight(1f))
-                        BioFeatureChip("Adaptive Synth Audio", ForgedGold, Modifier.weight(1f))
-                        BioFeatureChip("Play Policy Verified", CrystalCyan, Modifier.weight(1f))
+                        BioFeatureChip("120Hz 2.5D Canvas", EmeraldGem, Modifier.weight(1f))
+                        BioFeatureChip("Adaptive Synth OST", ForgedGold, Modifier.weight(1f))
+                        BioFeatureChip("Zero-Trust Cloud", CrystalCyan, Modifier.weight(1f))
                     }
                 }
             }
