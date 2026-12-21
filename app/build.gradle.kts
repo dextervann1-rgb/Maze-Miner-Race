@@ -108,6 +108,7 @@ dependencies {
   implementation(libs.androidx.room.runtime)
   implementation(libs.androidx.profileinstaller)
   implementation(libs.billing.ktx)
+  implementation(libs.play.review.ktx)
   // implementation(libs.coil.compose)
   implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)

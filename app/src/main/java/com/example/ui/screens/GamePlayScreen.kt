@@ -110,6 +110,7 @@ fun GamePlayScreen(
     race: LiveRaceState,
     profile: PlayerProfileEntity,
     strings: LocalizedStrings,
+    clearedLevelIds: Set<Int> = emptySet(),
     onCellTapped: (Int, Int) -> Unit,
     onMove: (Int, Int) -> Unit,
     onMineTarget: () -> Unit,
@@ -122,6 +123,7 @@ fun GamePlayScreen(
     onToggleSound: () -> Unit,
     onToggleMusic: () -> Unit,
     onPlayAgain: () -> Unit,
+    onRaceTheirGhost: () -> Unit = onPlayAgain,
     onNextRace: () -> Unit,
     onOverclockNextRace: () -> Unit,
     onOpenTutorial: () -> Unit,
@@ -515,8 +517,8 @@ fun GamePlayScreen(
                         }
                     }
 
-                    // Live Gradient Fever 5x Meter (active on Expedition & Quick-Play boards)
-                    if (race.isPractice) {
+                    // Live Gradient Fever 5x Meter (introduced cleanly from Campaign Lv.2+ / Quick-Play / Gauntlet)
+                    if (race.critMechanicsEnabled) {
                         val feverFrac = if (feverActiveNow) {
                             (race.feverRemainingSec / 10f).coerceIn(0f, 1f)
                         } else {
@@ -714,11 +716,11 @@ fun GamePlayScreen(
             if (race.campaignLevelId == 1 && race.status == RaceStatus.PLAYING && !race.paused) {
                 val ftueHint = when {
                     race.myTrail.size <= 2 ->
-                        "Swipe or tap an open corridor to move • Follow the green compass arrow"
+                        "Swipe or tap an open corridor to move • Follow the gold/green compass arrow"
                     race.brokenCount == 0 ->
-                        "Tap an adjacent rock or press MINE to carve a faster shortcut"
-                    !race.sonarActive && race.sonarCharges > 0 ->
-                        "Tap SONAR to scan fog & illuminate the cyan BFS Pathfinder route"
+                        "Tap an adjacent soft rock or press MINE to carve a faster shortcut"
+                    race.checkpoints.isNotEmpty() && !race.portalUnlocked ->
+                        "Sync the glowing Relay Beacon to unseal the Exit Portal!"
                     else -> null
                 }
                 if (ftueHint != null) {
@@ -829,7 +831,7 @@ fun GamePlayScreen(
                     )
                 }
 
-                if (race.isPractice) {
+                if (race.surgeMechanicsEnabled) {
                     val surgeReady = race.surgeCooldownTicks == 0 && race.stamina >= 18.0
                     val surgeAccent = when {
                         surgeReady && race.feverRemainingSec > 0 -> Color(0xFFFFEA00)
@@ -866,33 +868,35 @@ fun GamePlayScreen(
                     }
                 }
 
-                OutlinedButton(
-                    onClick = onSonar,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(
-                        1.6.dp,
-                        if (race.sonarCharges > 0) CrystalCyan else ObsidianBorder
-                    ),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = ObsidianCard.copy(alpha = 0.90f),
-                        contentColor = if (race.sonarCharges > 0) CrystalCyan else TextMuted
-                    ),
-                    contentPadding = PaddingValues(vertical = 13.dp, horizontal = 8.dp),
-                    modifier = Modifier
-                        .weight(1.05f)
-                        .testTag("sonar_button")
-                ) {
-                    Icon(
-                        Icons.Filled.Radar,
-                        contentDescription = null,
-                        modifier = Modifier.size(17.dp)
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(
-                        text = if (race.isPractice) "${race.sonarCharges}" else "${strings.sonarAction} (${race.sonarCharges})",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        maxLines = 1
-                    )
+                if (race.sonarMechanicsEnabled) {
+                    OutlinedButton(
+                        onClick = onSonar,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(
+                            1.6.dp,
+                            if (race.sonarCharges > 0) CrystalCyan else ObsidianBorder
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = ObsidianCard.copy(alpha = 0.90f),
+                            contentColor = if (race.sonarCharges > 0) CrystalCyan else TextMuted
+                        ),
+                        contentPadding = PaddingValues(vertical = 13.dp, horizontal = 8.dp),
+                        modifier = Modifier
+                            .weight(1.05f)
+                            .testTag("sonar_button")
+                    ) {
+                        Icon(
+                            Icons.Filled.Radar,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(
+                            text = if (race.isPractice) "${race.sonarCharges}" else "${strings.sonarAction} (${race.sonarCharges})",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            maxLines = 1
+                        )
+                    }
                 }
 
                 val isFullMap = race.viewSize >= race.boardSize
@@ -1063,7 +1067,9 @@ fun GamePlayScreen(
                 race = race,
                 profile = profile,
                 strings = strings,
+                clearedLevelIds = clearedLevelIds,
                 onPlayAgain = onPlayAgain,
+                onRaceTheirGhost = onRaceTheirGhost,
                 onNextRace = onNextRace,
                 onOverclockNextRace = onOverclockNextRace,
                 onShare = {
@@ -1158,7 +1164,9 @@ private fun PostRunModal(
     race: LiveRaceState,
     profile: PlayerProfileEntity,
     strings: LocalizedStrings,
+    clearedLevelIds: Set<Int>,
     onPlayAgain: () -> Unit,
+    onRaceTheirGhost: () -> Unit,
     onNextRace: () -> Unit,
     onOverclockNextRace: () -> Unit,
     onShare: () -> Unit,
@@ -1472,37 +1480,144 @@ private fun PostRunModal(
                             BreakdownRow("Board / Biome", "${race.boardSize}×${race.boardSize} • ${race.biome.wireName}")
                         }
                     }
+                }
 
-                    // Next Concrete Career Milestone Strip (drives "one more run" loop clarity)
-                    val nextUpgradeGoal = UpgradeType.entries
-                        .filter { profile.levelFor(it) < it.maxLevel }
-                        .minByOrNull { it.costForNextLevel(profile.levelFor(it)) }
-                    val milestoneText = when {
-                        nextCampaignLevel?.unlocksAbility != null ->
-                            "⚡ Next Unlock: Clear Lv.${nextCampaignLevel.id} for ${nextCampaignLevel.unlocksAbility.displayName}"
-                        nextUpgradeGoal != null -> {
-                            val lvl = profile.levelFor(nextUpgradeGoal)
-                            val cost = nextUpgradeGoal.costForNextLevel(lvl)
-                            val remainingGems = (cost - profile.gems).coerceAtLeast(0)
-                            val name = AppStrings.upgradeName(strings, nextUpgradeGoal)
-                            if (remainingGems == 0) "⚒️ Forge Ready: $name Lv.${lvl + 1} (${cost}💎)"
-                            else "⚒️ Next Forge: $remainingGems💎 away from $name Lv.${lvl + 1}"
+                // Persistent "Next Unlock" Milestone Preview Card with visual progress bar (shown on both wins & losses!)
+                val effectiveCleared = if (isWin && race.campaignLevelId != null) {
+                    clearedLevelIds + race.campaignLevelId
+                } else {
+                    clearedLevelIds
+                }
+                val nextAbilityLevel = CampaignCatalog.levels
+                    .firstOrNull { it.unlocksAbility != null && it.id !in effectiveCleared }
+                val nextUpgradeGoal = UpgradeType.entries
+                    .filter { profile.levelFor(it) < it.maxLevel }
+                    .minByOrNull { it.costForNextLevel(profile.levelFor(it)) }
+                val milestoneTitle: String
+                val milestoneSubtitle: String
+                val milestoneFraction: Float
+                val milestoneCountLabel: String
+                when {
+                    nextAbilityLevel?.unlocksAbility != null -> {
+                        val targetId = nextAbilityLevel.id
+                        val clearedBefore = effectiveCleared.count { it <= targetId }
+                        val levelsAway = (targetId - clearedBefore).coerceAtLeast(1)
+                        milestoneTitle = "NEXT UNLOCK • ${nextAbilityLevel.unlocksAbility.displayName.uppercase()}"
+                        milestoneSubtitle = if (levelsAway == 1) {
+                            "1 win away (Clear Lv.$targetId) — ${nextAbilityLevel.unlocksAbility.shortEffect}"
+                        } else {
+                            "$levelsAway wins away (Reach Lv.$targetId) — ${nextAbilityLevel.unlocksAbility.shortEffect}"
                         }
-                        else -> "👑 All Forge Gear Maxed • Push Singularity T3 Overclock!"
+                        milestoneFraction = (clearedBefore.toFloat() / targetId.toFloat()).coerceIn(0.08f, 1f)
+                        milestoneCountLabel = "$clearedBefore/$targetId"
                     }
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = CrystalCyan.copy(alpha = 0.12f),
-                        border = BorderStroke(1.dp, CrystalCyan.copy(alpha = 0.4f)),
+                    nextUpgradeGoal != null -> {
+                        val lvl = profile.levelFor(nextUpgradeGoal)
+                        val cost = nextUpgradeGoal.costForNextLevel(lvl).coerceAtLeast(1)
+                        val remainingGems = (cost - profile.gems).coerceAtLeast(0)
+                        val name = AppStrings.upgradeName(strings, nextUpgradeGoal)
+                        milestoneTitle = if (remainingGems == 0) "FORGE READY • $name Lv.${lvl + 1}" else "NEXT FORGE • $name Lv.${lvl + 1}"
+                        milestoneSubtitle = if (remainingGems == 0) {
+                            "Enough Gems! Visit the Forge to upgrade now."
+                        } else {
+                            "$remainingGems💎 away from unlocking $name Lv.${lvl + 1}"
+                        }
+                        milestoneFraction = (profile.gems.toFloat() / cost.toFloat()).coerceIn(0.06f, 1f)
+                        milestoneCountLabel = "${profile.gems.coerceAtMost(cost)}/$cost💎"
+                    }
+                    else -> {
+                        val forgeLvls = profile.pickLevel + profile.lanternLevel + profile.staminaLevel +
+                            profile.sonarLevel + profile.harvesterLevel + profile.shieldLevel
+                        val estStars = effectiveCleared.size * 2
+                        val power = MinerRank.powerPoints(profile.totalWins, estStars, forgeLvls)
+                        val curRank = MinerRank.forProgress(profile.totalWins, estStars, forgeLvls)
+                        val nextRank = MinerRank.nextRank(curRank)
+                        milestoneTitle = nextRank?.let { "NEXT RANK • ${it.title.uppercase()}" } ?: "APEX MASTER ACHIEVED"
+                        milestoneSubtitle = nextRank?.let {
+                            val leftPts = (it.minPowerPoints - power).coerceAtLeast(1)
+                            "$leftPts career pts away from ${it.badge} ${it.title}"
+                        } ?: "All Forge Gear & Abilities Maxed • Push Singularity T3 Overclock!"
+                        milestoneFraction = nextRank?.let {
+                            (power.toFloat() / it.minPowerPoints.coerceAtLeast(1).toFloat()).coerceIn(0.08f, 1f)
+                        } ?: 1f
+                        milestoneCountLabel = nextRank?.let { "$power/${it.minPowerPoints}" } ?: "MAX"
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = CrystalCyan.copy(alpha = 0.12f),
+                    border = BorderStroke(1.2.dp, CrystalCyan.copy(alpha = 0.50f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("postrun_next_milestone_banner")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "⚡ $milestoneTitle",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                                color = CrystalCyan,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = milestoneCountLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = MonoFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = ForgedGold
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { milestoneFraction },
+                            color = CrystalCyan,
+                            trackColor = ObsidianDeep,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                        )
+                        Text(
+                            text = milestoneSubtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                // One-Tap Ghost Revenge on Losses: race the winning Rival/Ghost trail on the exact same seed!
+                val canGhostRevenge = !isWin &&
+                    !race.isGauntlet &&
+                    race.pvpRoomId == null &&
+                    (race.rivalTrail.size >= 2 || race.ghostFrames.isNotEmpty())
+                if (canGhostRevenge) {
+                    Button(
+                        onClick = onRaceTheirGhost,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CrystalCyan,
+                            contentColor = ObsidianDeep
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("postrun_next_milestone_banner")
+                            .testTag("postrun_ghost_revenge_button")
                     ) {
+                        Icon(Icons.Filled.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = milestoneText,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = CrystalCyan,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            text = if (race.wasCloseLoss) "👻 SO CLOSE! RACE THEIR GHOST" else "👻 RACE THEIR GHOST",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black)
                         )
                     }
                 }

@@ -551,4 +551,98 @@ class MazeMinerEngineTest {
         assertEquals(3, com.example.engine.OverclockChain.nextTierAfterWin(2))
         assertEquals(3, com.example.engine.OverclockChain.nextTierAfterWin(3))
     }
+
+    @Test
+    fun gauntletShortcutBeatsRivalLongOpenDetour() {
+        val gauntletMaze = com.example.engine.FirstRunGauntletController.buildGauntletMaze()
+        val beacon = gauntletMaze.checkpoints.first()
+        val rivalOpenPath = MazeGenerator.bfsPath(
+            blocks = gauntletMaze.blocks,
+            sx = com.example.engine.FirstRunGauntletController.GAUNTLET_RIVAL_START.x,
+            sy = com.example.engine.FirstRunGauntletController.GAUNTLET_RIVAL_START.y,
+            tx = beacon.x,
+            ty = beacon.y,
+            allowMine = false,
+            boardSize = gauntletMaze.boardSize
+        )
+        assertNotNull("Rival must have a complete open detour corridor to the Gauntlet beacon", rivalOpenPath)
+        val shortcutSteps = com.example.engine.FirstRunGauntletController.GAUNTLET_SHORTCUT_HINT.size - 1
+        assertTrue(
+            "2-tile dirt shortcut ($shortcutSteps steps) must be dramatically shorter than Rival open detour (${rivalOpenPath!!.size} steps)",
+            rivalOpenPath.size >= shortcutSteps + 8
+        )
+        assertEquals(1, gauntletMaze.blocks["3,7"]?.hp)
+        assertEquals(1, gauntletMaze.blocks["4,7"]?.hp)
+    }
+
+    @Test
+    fun peakEmotionReviewTriggerFiresOnlyOnHighJoyWinsNeverOnLoss() {
+        // Strictly false on any loss, even if Triple Crown or Boss or Overclock T3!
+        assertFalse(
+            com.example.billing.InAppReviewManager.shouldTriggerAtPeakEmotion(
+                isWin = false,
+                isTripleCrown = true,
+                overclockTier = 3,
+                defeatedBossStage = true
+            )
+        )
+        // False on a standard Tier 0/1 win without Triple Crown or Boss
+        assertFalse(
+            com.example.billing.InAppReviewManager.shouldTriggerAtPeakEmotion(
+                isWin = true,
+                isTripleCrown = false,
+                overclockTier = 1,
+                defeatedBossStage = false
+            )
+        )
+        // True on Triple Crown win, Overclock T2+ win, or Act Boss defeat!
+        assertTrue(
+            com.example.billing.InAppReviewManager.shouldTriggerAtPeakEmotion(
+                isWin = true,
+                isTripleCrown = true,
+                overclockTier = 0,
+                defeatedBossStage = false
+            )
+        )
+        assertTrue(
+            com.example.billing.InAppReviewManager.shouldTriggerAtPeakEmotion(
+                isWin = true,
+                isTripleCrown = false,
+                overclockTier = 2,
+                defeatedBossStage = false
+            )
+        )
+        assertTrue(
+            com.example.billing.InAppReviewManager.shouldTriggerAtPeakEmotion(
+                isWin = true,
+                isTripleCrown = false,
+                overclockTier = 0,
+                defeatedBossStage = true
+            )
+        )
+    }
+
+    @Test
+    fun rivalDecisionsExposeVisualTargetPosForSightlines() {
+        val rift = com.example.engine.GoldenRiftEvent(pos = com.example.engine.GridPos(1, 4), remainingSec = 14)
+        val decision = com.example.engine.TacticalAiEngine.decideRivalAction(
+            personality = com.example.engine.RivalPersonality.GOLDIE,
+            rivalPos = com.example.engine.GridPos(1, 1),
+            playerPos = com.example.engine.GridPos(7, 7),
+            finishPos = com.example.engine.GridPos(7, 1),
+            remainingRivalBeacons = emptyList(),
+            remainingPlayerBeacons = emptyList(),
+            blocks = emptyMap(),
+            gems = emptySet(),
+            activeGoldenRift = rift,
+            lavaPuddles = emptySet(),
+            traps = emptySet(),
+            sandDrifts = emptySet(),
+            boardSize = 9,
+            isPractice = true,
+            overclockTier = 0,
+            rng = { 0.9 }
+        )
+        assertEquals(rift.pos, decision.targetPos)
+    }
 }

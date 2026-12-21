@@ -444,6 +444,22 @@ fun ForgeHubTab(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
+                            val synergyNote = when (upgrade) {
+                                UpgradeType.BLAST_SHIELD ->
+                                    if (currentLvl >= 3) "✨ Lv.3+ ACTIVE: TNT & Lava blasts instantly recharge Kinetic Surge +15% ULTRA!"
+                                    else "✨ Lv.3 Synergy: TNT & Lava hits convert into instant Kinetic Surge +15% ULTRA"
+                                UpgradeType.LANTERN_OPTICS ->
+                                    if (currentLvl >= 2) "✨ Lv.2+ ACTIVE: Reveals Golden Rift Veins through fog with a golden compass ray!"
+                                    else "✨ Lv.2 Synergy: Reveals Golden Rift Veins through fog of war with a compass ray"
+                                else -> null
+                            }
+                            if (synergyNote != null) {
+                                Text(
+                                    text = synergyNote,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if ((upgrade == UpgradeType.BLAST_SHIELD && currentLvl >= 3) || (upgrade == UpgradeType.LANTERN_OPTICS && currentLvl >= 2)) EmeraldGem else ForgedGold
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Button(

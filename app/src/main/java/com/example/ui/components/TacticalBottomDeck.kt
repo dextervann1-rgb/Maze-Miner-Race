@@ -287,17 +287,15 @@ fun TacticalBottomMiniMap(
                     )
                 )
 
-                // Rival AI blip
-                if (!race.isGauntlet) {
-                    drawCircle(
-                        color = RivalCrimson.copy(alpha = 0.95f),
-                        radius = (cell * 0.95f).coerceAtLeast(3.2f),
-                        center = Offset(
-                            originX + (race.rivalPos.x + 0.5f) * cell,
-                            originY + (race.rivalPos.y + 0.5f) * cell
-                        )
+                // Rival AI blip (also visible in Gauntlet so player sees Moss taking the long detour!)
+                drawCircle(
+                    color = RivalCrimson.copy(alpha = 0.95f),
+                    radius = (cell * 0.95f).coerceAtLeast(3.2f),
+                    center = Offset(
+                        originX + (race.rivalPos.x + 0.5f) * cell,
+                        originY + (race.rivalPos.y + 0.5f) * cell
                     )
-                }
+                )
 
                 // Player blip
                 val px = originX + (race.playerPos.x + 0.5f) * cell
@@ -424,8 +422,11 @@ private fun LiveChallengesAndUltraPanel(
                             maxLines = 1
                         )
                         Text(
-                            text = if (race.isOverclocked) "⚡1.5× • $completedCount/${race.runChallenges.size}"
-                            else "$completedCount/${race.runChallenges.size}",
+                            text = if (race.isOverclocked) {
+                                "⚡${String.format(java.util.Locale.US, "%.1f", race.abyssalGemMultiplier)}× • $completedCount/${race.runChallenges.size}"
+                            } else {
+                                "$completedCount/${race.runChallenges.size}"
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = MonoFontFamily,
                                 fontWeight = FontWeight.Bold
@@ -440,8 +441,8 @@ private fun LiveChallengesAndUltraPanel(
             }
         }
 
-        // ULTRA PLASMA DRILL OVERDRIVE Trigger & Charge Bar (Practice / Expedition / Abyssal / Quick-Play)
-        if (race.isPractice) {
+        // ULTRA PLASMA DRILL OVERDRIVE Trigger & Charge Bar (Unlocks at Lv.4+ / Quick-Play / Abyssal)
+        if (race.ultraMechanicsEnabled) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = if (ultraReady) CrystalCyan.copy(alpha = 0.24f) else ObsidianCard.copy(alpha = 0.88f),

@@ -45,6 +45,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -286,6 +287,7 @@ fun MazeCanvas(
     )
 
     val scratchPath = remember { Path() }
+    val laserDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f) }
     val biomeVisuals = remember(race.biome) {
         when (race.biome) {
             Biome.DESERT -> BiomeVisualPalette(
@@ -911,20 +913,49 @@ fun MazeCanvas(
                 )
             }
 
-            // Smooth Spring-Interpolated Rival AI Armored Cyber-Driller (pauses cleanly during <=45ms Hitstop)
-            val rivalVisible = !race.isGauntlet
-            if (rivalVisible) {
-                val drawRX = if (isHitstopFrozen) frozenRivalX else rivalAnimX
-                val drawRY = if (isHitstopFrozen) frozenRivalY else rivalAnimY
-                val rcx = originX + (drawRX - camX) * cellSize
-                val rcy = originY + (drawRY - camY) * cellSize
-                drawRivalCyberDriller(
-                    center = Offset(rcx, rcy),
-                    inner = cellSize - pad * 2f,
-                    pulse = pulse,
-                    orbitAngle = orbitAngle
+            // Smooth Spring-Interpolated Rival AI Armored Cyber-Driller + Color-Coded Visual Intent Laser Sightline
+            val drawRX = if (isHitstopFrozen) frozenRivalX else rivalAnimX
+            val drawRY = if (isHitstopFrozen) frozenRivalY else rivalAnimY
+            val rcx = originX + (drawRX - camX) * cellSize
+            val rcy = originY + (drawRY - camY) * cellSize
+            val rivalCenter = Offset(rcx, rcy)
+
+            // Color-coded visual laser sightline showing Rival intent peripherally at high speed
+            val rivalTarget = race.rivalTargetPos
+            if (rivalTarget != null && race.status == com.example.viewmodel.RaceStatus.PLAYING && race.pvpRoomId == null) {
+                val rtx = originX + (rivalTarget.x - camX) * cellSize
+                val rty = originY + (rivalTarget.y - camY) * cellSize
+                val laserColor = rivalIntentVisualColor(race.rivalIntentLabel)
+                val targetOffset = Offset(rtx, rty)
+                drawLine(
+                    color = laserColor.copy(alpha = 0.24f * pulse),
+                    start = rivalCenter,
+                    end = targetOffset,
+                    strokeWidth = (cellSize * 0.14f).coerceAtLeast(3.5f),
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = laserColor.copy(alpha = 0.85f * pulse),
+                    start = rivalCenter,
+                    end = targetOffset,
+                    strokeWidth = (cellSize * 0.045f).coerceAtLeast(1.8f),
+                    cap = StrokeCap.Round,
+                    pathEffect = laserDashEffect
+                )
+                drawCircle(
+                    color = laserColor.copy(alpha = 0.85f * pulse),
+                    radius = (cellSize * 0.22f) * (0.90f + 0.14f * pulse),
+                    center = targetOffset,
+                    style = Stroke(width = (cellSize * 0.042f).coerceAtLeast(1.8f))
                 )
             }
+
+            drawRivalCyberDriller(
+                center = rivalCenter,
+                inner = cellSize - pad * 2f,
+                pulse = pulse,
+                orbitAngle = orbitAngle
+            )
 
             // Pathfinder BFS Hint glowing trail line (reusing scratchPath — zero GC churn)
             if (race.hintPath.size >= 2) {
@@ -979,6 +1010,22 @@ fun MazeCanvas(
                     highlight = Color.White,
                     scratchPath = scratchPath
                 )
+                // Transformative Forge Synergy — Lantern Optics Tier 2+:
+                // Pierces fog of war with a live golden compass ray straight to the active Golden Rift Vein!
+                if (race.lanternLevel >= 2) {
+                    val pCenterNow = Offset(
+                        originX + (playerAnimX - camX) * cellSize,
+                        originY + (playerAnimY - camY) * cellSize
+                    )
+                    drawLine(
+                        color = Color(0xFFFFEA00).copy(alpha = 0.62f * pulse),
+                        start = pCenterNow,
+                        end = riftCenter,
+                        strokeWidth = (cellSize * 0.042f).coerceAtLeast(1.8f),
+                        cap = StrokeCap.Round,
+                        pathEffect = laserDashEffect
+                    )
+                }
             }
 
             // ULTRA 3-Tile Directional Plasma Drill Beam VFX
@@ -1469,6 +1516,66 @@ fun MazeCanvas(
                 }
             }
 
+            // Floating Color-Coded Visual Intent Pill directly above the Rival Cyber-Driller when on screen
+            if (race.pvpRoomId == null) {
+                val drawRXUi = if (isHitstopFrozen) frozenRivalX else rivalAnimX
+                val drawRYUi = if (isHitstopFrozen) frozenRivalY else rivalAnimY
+                val rivScreenX = (viewportWidthPx / 2f) + (drawRXUi - camX) * cellPxUi
+                val rivScreenY = (viewportHeightPx / 2f) + (drawRYUi - camY) * cellPxUi - (cellPxUi * 0.72f)
+                val rivalOnScreen = rivScreenX in 44f..(viewportWidthPx - 44f) &&
+                    rivScreenY in 185f..(viewportHeightPx - 245f)
+                if (rivalOnScreen) {
+                    val intentAccent = rivalIntentVisualColor(race.rivalIntentLabel)
+                    val intentBadge = rivalIntentVisualBadge(race.rivalIntentLabel)
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset((rivScreenX - 42f).roundToInt(), (rivScreenY - 12f).roundToInt()) }
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(ObsidianDeep.copy(alpha = 0.88f))
+                            .border(1.3.dp, intentAccent, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                            .testTag("rival_visual_intent_pill")
+                    ) {
+                        Text(
+                            text = intentBadge,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                            color = intentAccent
+                        )
+                    }
+                }
+            }
+
+            // Lantern Optics Tier 2+ Synergy: Off-screen Golden Rift Vein fog-piercing compass pin!
+            val activeRift = race.activeGoldenRift
+            if (activeRift != null && race.lanternLevel >= 2) {
+                val rawRiftX = (viewportWidthPx / 2f) + (activeRift.pos.x - camX) * cellPxUi
+                val rawRiftY = (viewportHeightPx / 2f) + (activeRift.pos.y - camY) * cellPxUi
+                val isRiftOffScreen = rawRiftX < 56f || rawRiftX > viewportWidthPx - 56f ||
+                    rawRiftY < 210f || rawRiftY > viewportHeightPx - 265f
+                if (isRiftOffScreen) {
+                    val riftDist = abs(activeRift.pos.x - race.playerPos.x) + abs(activeRift.pos.y - race.playerPos.y)
+                    val riftAngle = atan2((activeRift.pos.y - camY).toDouble(), (activeRift.pos.x - camX).toDouble())
+                    val riftArrow = directionArrowForAngle(riftAngle)
+                    val gPinX = (viewportWidthPx / 2f + cos(riftAngle).toFloat() * rx).coerceIn(edgePadX, viewportWidthPx - edgePadX)
+                    val gPinY = (centerY + sin(riftAngle).toFloat() * ry).coerceIn(minY, maxY)
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset((gPinX - 46f).roundToInt(), (gPinY - 14f).roundToInt()) }
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(ObsidianDeep.copy(alpha = 0.90f))
+                            .border(1.5.dp, Color(0xFFFFEA00), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                            .testTag("lantern_rift_compass_pin")
+                    ) {
+                        Text(
+                            text = "✨ RIFT ${riftDist}t $riftArrow",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                            color = Color(0xFFFFEA00)
+                        )
+                    }
+                }
+            }
+
             // Off-Screen Crimson Rival Threat Pin when Rival is leading or <= 10 tiles from victory
             if (!race.isGauntlet && race.pvpRoomId == null) {
                 val rivalRemDist = com.example.engine.MazeGenerator.computeCircuitDistance(
@@ -1514,6 +1621,27 @@ fun MazeCanvas(
             }
         }
     }
+}
+
+private fun rivalIntentVisualColor(intentLabel: String): Color = when {
+    intentLabel.contains("TNT") -> VolcanicOrange
+    intentLabel.contains("BREACH") -> RivalCrimson
+    intentLabel.contains("RIFT") -> Color(0xFFFFEA00)
+    intentLabel.contains("SPRINT") -> CrystalCyan
+    intentLabel.contains("INTERCEPT") -> MysticAmethyst
+    intentLabel.contains("DETOUR") -> ForgedGold
+    else -> RivalCrimson
+}
+
+private fun rivalIntentVisualBadge(intentLabel: String): String = when {
+    intentLabel.contains("TNT") -> "💥 TNT"
+    intentLabel.contains("BREACH") -> "⛏️ BREACH"
+    intentLabel.contains("RIFT") -> "✨ RIFT"
+    intentLabel.contains("SPRINT") -> "⚡ SPRINT"
+    intentLabel.contains("INTERCEPT") -> "🎯 INTERCEPT"
+    intentLabel.contains("DETOUR") -> "🏃 DETOUR"
+    intentLabel.contains("PORTAL") -> "🏁 DASH"
+    else -> "⚡ BEACON"
 }
 
 private fun directionArrowForAngle(angle: Double): String = when {

@@ -68,6 +68,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.cloud.CommunityMazeSeed
 import com.example.data.CampaignProgressEntity
 import com.example.data.PlayerProfileEntity
 import com.example.engine.BoardArchetype
@@ -96,12 +97,14 @@ fun LaunchScreen(
     campaignProgress: List<CampaignProgressEntity>,
     dailySeed: String,
     isGuest: Boolean,
+    featuredCommunitySeed: CommunityMazeSeed? = null,
     onSignInWithGoogle: () -> Unit,
     onPlayExpedition: () -> Unit,
     onQuickPlayBoard: (BoardArchetype) -> Unit,
     onPlayDaily: () -> Unit,
     onPlayGauntlet: () -> Unit,
     onPlayAbyssal: () -> Unit,
+    onPlayFeaturedSeed: (CommunityMazeSeed) -> Unit = {},
     onOpenHub: () -> Unit,
     onOpenLanguages: () -> Unit,
     onOpenTutorial: () -> Unit
@@ -590,6 +593,63 @@ fun LaunchScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+            }
+
+            // Featured Community Maze / Weekly Dev Pick Spotlight (1-Tap Play without hunting codes!)
+            if (featuredCommunitySeed != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    onClick = { onPlayFeaturedSeed(featuredCommunitySeed) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = ObsidianCard.copy(alpha = 0.86f),
+                    border = BorderStroke(1.dp, EmeraldGem.copy(alpha = 0.60f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("launch_featured_community_card")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = if (featuredCommunitySeed.upvotes > 0L) {
+                                    "🌍 TOP COMMUNITY MAZE • ▲ ${featuredCommunitySeed.upvotes}"
+                                } else {
+                                    "⭐ WEEKLY DEV PICK • COMMUNITY SEED"
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                                color = EmeraldGem,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${featuredCommunitySeed.title} • ${featuredCommunitySeed.boardSize}×${featuredCommunitySeed.boardSize} ${featuredCommunitySeed.biome} by ${featuredCommunitySeed.authorName}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = EmeraldGem.copy(alpha = 0.20f),
+                            border = BorderStroke(1.dp, EmeraldGem)
+                        ) {
+                            Text(
+                                text = "PLAY",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                                color = EmeraldGem,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
                 }
             }
 

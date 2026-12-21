@@ -51,14 +51,17 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.credentials.CredentialManager
+import com.example.billing.InAppReviewManager
 import com.example.cloud.AuthScreen
 import com.example.cloud.CloudRepository
 import com.example.cloud.CloudUiState
+import com.example.cloud.CommunityMazeSeed
 import com.example.cloud.GuestModePrefs
 import com.example.cloud.PvpRoomStatus
 import com.example.cloud.authStateFlow
 import com.example.cloud.onGoogleSignInClicked
 import com.example.cloud.signOutFromGoogle
+import com.example.engine.CampaignCatalog
 import com.example.engine.DeterministicRng
 import com.example.engine.LiveBalanceConfig
 import com.example.engine.Replay16BitCodec
@@ -467,6 +470,34 @@ private fun MazeMinerRoot(
         }
     }
 
+    // Trigger native Google Play In-App Review ONLY at peak positive emotion:
+    // Triple Crown (3/3 challenges), Overclock T2/T3 victory, or Act Boss defeat — NEVER on loss or menu!
+    var lastReviewedRunKey by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(liveRace?.status, liveRace?.seed, liveRace?.tickCount) {
+        val lr = liveRace ?: return@LaunchedEffect
+        val runKey = "${lr.seed}|${lr.tickCount}|${lr.status.name}"
+        if (lr.status == RaceStatus.WON && lastReviewedRunKey != runKey) {
+            val tripleCrown = lr.runChallenges.isNotEmpty() && lr.runChallenges.all { it.completed }
+            val bossDefeated = lr.campaignLevelId?.let { CampaignCatalog.byId(it)?.isBossStage == true } ?: false
+            if (InAppReviewManager.shouldTriggerAtPeakEmotion(
+                    isWin = true,
+                    isTripleCrown = tripleCrown,
+                    overclockTier = lr.overclockTier,
+                    defeatedBossStage = bossDefeated
+                )
+            ) {
+                lastReviewedRunKey = runKey
+                InAppReviewManager.maybeRequestPeakEmotionReview(
+                    activity = activity,
+                    isWin = true,
+                    isTripleCrown = tripleCrown,
+                    overclockTier = lr.overclockTier,
+                    defeatedBossStage = bossDefeated
+                )
+            }
+        }
+    }
+
     // Surface CloudArenaViewModel status messages inside the unified toast pill
     LaunchedEffect(cloudStatusMsg) {
         if (cloudStatusMsg == null) return@LaunchedEffect
@@ -504,6 +535,16 @@ private fun MazeMinerRoot(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val clearedLevelIds = remember(campaignProgress) {
+        campaignProgress.filter { it.stars > 0 }.map { it.levelId }.toSet()
+    }
+    val featuredCommunitySeed = remember(communitySeedsState) {
+        val topOnline = (communitySeedsState as? CloudUiState.Success)
+            ?.data
+            ?.maxByOrNull { it.upvotes * 10L + it.playsCount }
+        topOnline ?: weeklyDevPickCommunitySeed()
+    }
+
     CompositionLocalProvider(LocalLayoutDirection provides layoutDir) {
         Box(modifier = Modifier.fillMaxSize()) {
             when (uiState.screen) {
@@ -514,12 +555,17 @@ private fun MazeMinerRoot(
                     campaignProgress = campaignProgress,
                     dailySeed = uiState.seedInput,
                     isGuest = isGuest,
+                    featuredCommunitySeed = featuredCommunitySeed,
                     onSignInWithGoogle = triggerGoogleUpgrade,
                     onPlayExpedition = viewModel::startNextPlayableCampaignLevel,
                     onQuickPlayBoard = viewModel::startBoardQuickPlay,
                     onPlayDaily = { viewModel.startRace(practice = false) },
                     onPlayGauntlet = viewModel::startFirstRunGauntlet,
                     onPlayAbyssal = { viewModel.startAbyssalDescent() },
+                    onPlayFeaturedSeed = { seed ->
+                        if (seed.id.isNotBlank()) cloudViewModel?.onPlayCommunitySeed(seed)
+                        viewModel.startCommunitySeedRace(seed)
+                    },
                     onOpenHub = { viewModel.openHub(HubTab.RACE) },
                     onOpenLanguages = { viewModel.setLanguageSheetVisible(true) },
                     onOpenTutorial = { viewModel.setTutorialVisible(true) }
@@ -532,6 +578,7 @@ private fun MazeMinerRoot(
                             race = live,
                             profile = profile,
                             strings = strings,
+                            clearedLevelIds = clearedLevelIds,
                             onCellTapped = viewModel::onBoardCellTapped,
                             onMove = viewModel::tryMove,
                             onMineTarget = viewModel::mineTarget,
@@ -544,6 +591,7 @@ private fun MazeMinerRoot(
                             onToggleSound = viewModel::toggleSound,
                             onToggleMusic = viewModel::toggleMusic,
                             onPlayAgain = viewModel::replayCurrentRace,
+                            onRaceTheirGhost = viewModel::raceTheirGhost,
                             onNextRace = viewModel::startNextRace,
                             onOverclockNextRace = viewModel::startOverclockedNextRace,
                             onOpenTutorial = { viewModel.setTutorialVisible(true) },
@@ -701,5 +749,51 @@ private fun MazeMinerRoot(
                 }
             }
         }
+    }
+}
+
+private fun weeklyDevPickCommunitySeed(): CommunityMazeSeed {
+    val weekIndex = (java.util.Calendar.getInstance().get(java.util.Calendar.WEEK_OF_YEAR)) % 4
+    return when (weekIndex) {
+        0 -> CommunityMazeSeed(
+            id = "",
+            authorName = "Dev Pick",
+            title = "Obsidian Shortcut Gauntlet",
+            seed = "devpick-obsidian-21",
+            biome = "VOLCANO",
+            boardSize = 21L,
+            difficulty = "NORMAL",
+            strategicMaze = true
+        )
+        1 -> CommunityMazeSeed(
+            id = "",
+            authorName = "Dev Pick",
+            title = "Crystal Split Vault",
+            seed = "devpick-crystal-21",
+            biome = "CAVERN",
+            boardSize = 21L,
+            difficulty = "NORMAL",
+            strategicMaze = true
+        )
+        2 -> CommunityMazeSeed(
+            id = "",
+            authorName = "Dev Pick",
+            title = "Glacier Express Relay",
+            seed = "devpick-glacier-19",
+            biome = "ICE",
+            boardSize = 19L,
+            difficulty = "NORMAL",
+            strategicMaze = true
+        )
+        else -> CommunityMazeSeed(
+            id = "",
+            authorName = "Dev Pick",
+            title = "Sunken Relic Labyrinth",
+            seed = "devpick-relic-25",
+            biome = "RUINS",
+            boardSize = 25L,
+            difficulty = "HARD",
+            strategicMaze = true
+        )
     }
 }

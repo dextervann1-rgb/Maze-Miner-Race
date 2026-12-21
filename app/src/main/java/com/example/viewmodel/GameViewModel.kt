@@ -221,7 +221,11 @@ data class LiveRaceState(
     val rivalRiftsStolen: Int = 0,
     val isOverclocked: Boolean = false,
     val overclockTier: Int = 0,
-    val rivalIntentLabel: String = "SCANNING"
+    val rivalIntentLabel: String = "SCANNING",
+    val rivalTargetPos: GridPos? = null,
+    val rivalTrail: List<GridPos> = listOf(GridPos(START_X, START_Y)),
+    val lanternLevel: Int = 0,
+    val wasCloseLoss: Boolean = false
 ) {
     val remainingPlayerCheckpoints: List<GridPos>
         get() = checkpoints.filter { it.key !in playerCheckpointsCleared }
@@ -236,6 +240,23 @@ data class LiveRaceState(
         get() = remainingPlayerCheckpoints.minByOrNull {
             abs(it.x - playerPos.x) + abs(it.y - playerPos.y)
         } ?: finishPos
+
+    /** Gradual FTUE mechanic pacing across Expedition Levels 1-5 (Quick-Play/Abyssal/Gauntlet stay full-kit) */
+    val critMechanicsEnabled: Boolean
+        get() = isPractice && (campaignLevelId == null || campaignLevelId >= 2 || isGauntlet)
+
+    val sonarMechanicsEnabled: Boolean
+        get() = !isPractice || campaignLevelId == null || campaignLevelId >= 3 || isGauntlet
+
+    val surgeMechanicsEnabled: Boolean
+        get() = isPractice && (campaignLevelId == null || campaignLevelId >= 4 || isGauntlet)
+
+    val ultraMechanicsEnabled: Boolean
+        get() = isPractice && (campaignLevelId == null || campaignLevelId >= 4)
+
+    /** Generous early-game stamina in Acts I-II (Levels 1-10) & Gauntlet so new players enjoy smashing walls */
+    val isEarlyCampaignGrace: Boolean
+        get() = isPractice && !isOverclocked && ((campaignLevelId in 1..10) || isGauntlet)
 }
 
 data class GameUiState(
@@ -485,6 +506,42 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         startRace(practice = lr?.isPractice ?: false, seedOverride = lr?.seed)
+    }
+
+    /**
+     * One-Tap Ghost Revenge: immediately relaunches the exact same maze seed with the winning
+     * Rival's or Cloud Ghost's recorded route projected as a holographic Ghost Racer so the player
+     * can test a sharper shortcut route right away.
+     */
+    fun raceTheirGhost() {
+        val lr = _uiState.value.liveRace ?: return
+        val ghostFrames = when {
+            lr.ghostFrames.isNotEmpty() -> lr.ghostFrames
+            lr.rivalTrail.size >= 2 -> GhostReplayCodec.framesFromTrail(
+                trail = lr.rivalTrail,
+                totalTicks = lr.tickCount.coerceAtLeast(10)
+            )
+            else -> emptyList()
+        }
+        val ghostLabel = lr.ghostRacerName ?: "${lr.rivalPersonality.wireName} Ghost"
+        val campaignLvl = lr.campaignLevelId?.let { CampaignCatalog.byId(it) }
+        launchBoardSession(
+            seed = lr.seed,
+            difficulty = lr.difficulty,
+            modifier = lr.modifier,
+            biome = lr.biome,
+            rival = lr.rivalPersonality,
+            isPractice = lr.isPractice,
+            boardSize = lr.boardSize,
+            campaignLevel = campaignLvl,
+            ghostFramesOverride = ghostFrames,
+            ghostRacerName = ghostLabel,
+            overclocked = lr.isOverclocked,
+            overclockTier = lr.overclockTier,
+            abyssalAiScalar = lr.abyssalAiScalar,
+            abyssalGemMultiplier = lr.abyssalGemMultiplier
+        )
+        showToast("👻 GHOST REVENGE! Out-carve $ghostLabel on the exact same maze!")
     }
 
     fun startNextCampaignLevel() {
@@ -752,8 +809,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             checkpoints = generated.checkpoints,
             totalCircuitSpan = totalSpan,
             playerPos = startPos,
-            rivalPos = GridPos(1, 1),
+            rivalPos = FirstRunGauntletController.GAUNTLET_RIVAL_START,
+            rivalTrail = listOf(FirstRunGauntletController.GAUNTLET_RIVAL_START),
+            rivalTargetPos = generated.checkpoints.firstOrNull() ?: finishPos,
+            rivalIntentLabel = "LONG DETOUR",
             myTrail = listOf(startPos),
+            hintPath = FirstRunGauntletController.GAUNTLET_SHORTCUT_HINT,
             unlockedAbilities = setOf(MinerAbility.QUICK_STEP, MinerAbility.FEVER_OVERDRIVE),
             blocks = generated.blocks,
             gems = generated.gems,
@@ -766,6 +827,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             currentVision = baseVision,
             isGauntlet = true,
             gauntletStep = gauntletController.currentStep.value,
+            lanternLevel = profile.value.lanternLevel,
             liveBalance = activeLiveBalance
         )
 
@@ -777,8 +839,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         syncSoundtrackContext(live, pausedOverride = false)
         fx.startSoundtrack(Biome.CAVERN)
-        showToast("⛏️ GAUNTLET: Swipe right to dig through the dirt wall!")
-        startRaceLoops(RivalPersonality.MOSS, aiScalar = 0f)
+        showToast("✂️ AHA! Moss is taking the long hall — smash the glowing 2-tile dirt shortcut!")
+        startRaceLoops(RivalPersonality.MOSS, aiScalar = 0.62f)
     }
 
     private fun launchBoardSession(
@@ -962,10 +1024,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             abyssalGemMultiplier = abyssalGemMultiplier,
             liveBalance = activeLiveBalance,
             runChallenges = runChallenges,
-            ultraCharge = if (isPractice) 20 else 0,
+            ultraCharge = if (isPractice && (campaignLevel == null || campaignLevel.id >= 4)) 20 else 0,
             isOverclocked = effectiveOcTier > 0,
             overclockTier = effectiveOcTier,
-            rivalIntentLabel = if (generated.checkpoints.isNotEmpty()) "BEACON RUSH" else "PORTAL DASH"
+            rivalIntentLabel = if (generated.checkpoints.isNotEmpty()) "BEACON RUSH" else "PORTAL DASH",
+            rivalTargetPos = generated.checkpoints.firstOrNull() ?: finishPos,
+            rivalTrail = listOf(GridPos(START_X, START_Y)),
+            lanternLevel = if (isPractice) prof.lanternLevel else 0
         )
 
         _uiState.update {
@@ -1025,6 +1090,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             abyssalFloor != null -> "🕳️ ABYSSAL FLOOR $abyssalFloor • ${biome.wireName} ${generated.boardSize}×${generated.boardSize} (${String.format(Locale.US, "%.2f", abyssalGemMultiplier)}× Gems)"
             ghostRacerName != null -> "👻 DAILY RANKED vs Ghost $ghostRacerName • ${biome.wireName}"
             campaignLevel?.isBossStage == true -> "👑 BOSS Lv.${campaignLevel.id} ${campaignLevel.title} • ${campaignLevel.archetype.label}$beaconHint"
+            campaignLevel?.id == 1 -> "Lv.1 ${campaignLevel.title} • Move, Dig Shortcuts & Sync Beacons!"
+            campaignLevel?.id == 2 -> "⚡ Lv.2 UNLOCK: Precision Crits & 5× Fever Active!"
+            campaignLevel?.id == 3 -> "💥 Lv.3 UNLOCK: TNT Chains & Smart-Sonar Ready!"
+            campaignLevel?.id == 4 -> "⚡ Lv.4 UNLOCK: Kinetic Surge & ULTRA Plasma Beam Online!"
             campaignLevel != null -> "Lv.${campaignLevel.id} ${campaignLevel.title} • ${campaignLevel.archetype.label}$beaconHint"
             else -> "${biome.wireName} • ${AppStrings.biomeDesc(currentStrings(), biome)}$beaconHint"
         }
@@ -1364,7 +1433,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun triggerUltraOverdrive() {
         val lr = _uiState.value.liveRace ?: return
         if (lr.status != RaceStatus.PLAYING || lr.paused) return
-        if (!lr.isPractice || lr.ultraCharge < 100) {
+        if (!lr.ultraMechanicsEnabled) {
+            showToast("⚡ ULTRA Plasma Beam unlocks at Expedition Lv. 4!")
+            return
+        }
+        if (lr.ultraCharge < 100) {
             fx.playHazard()
             showToast("⚡ Charge ULTRA Core to 100% via Crits, Shortcuts, Beacons & Challenges (${lr.ultraCharge}%)")
             return
@@ -1500,6 +1573,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             showToast("Daily Ranked 21×21 is pure canonical skill (no active Surge).")
             return
         }
+        if (!lr.surgeMechanicsEnabled) {
+            showToast("⚡ Kinetic Surge unlocks at Expedition Lv. 4!")
+            return
+        }
         if (lr.surgeCooldownTicks > 0) {
             fx.playHazard()
             showToast("⚡ Surge recharging (${lr.surgeCooldownTicks}s)")
@@ -1632,7 +1709,52 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun onRivalTick() {
         val lr = _uiState.value.liveRace ?: return
-        if (lr.status != RaceStatus.PLAYING || lr.paused || lr.pvpRoomId != null || lr.isGauntlet) return
+        if (lr.status != RaceStatus.PLAYING || lr.paused || lr.pvpRoomId != null) return
+
+        // First-Run Gauntlet Tutorial Rival: visibly takes the long open upper corridor (no mining!)
+        // so the player gets the unforgettable "Aha!" moment of smashing the 2-tile shortcut to win.
+        if (lr.isGauntlet) {
+            val target = lr.remainingRivalCheckpoints.firstOrNull() ?: lr.finishPos
+            val openPath = MazeGenerator.bfsPath(
+                blocks = lr.blocks,
+                sx = lr.rivalPos.x,
+                sy = lr.rivalPos.y,
+                tx = target.x,
+                ty = target.y,
+                allowMine = false,
+                boardSize = lr.boardSize
+            )
+            val nextStep = openPath?.firstOrNull() ?: return
+            // Pause 1 tile before finish in Gauntlet so new players always land the winning shortcut steal
+            if (nextStep == lr.finishPos) {
+                _uiState.update {
+                    it.copy(
+                        liveRace = lr.copy(
+                            rivalIntentLabel = "DETOURING",
+                            rivalTargetPos = lr.finishPos
+                        )
+                    )
+                }
+                return
+            }
+            val nextBeacons = if (lr.remainingRivalCheckpoints.any { it == nextStep }) {
+                lr.rivalCheckpointsCleared + nextStep.key
+            } else {
+                lr.rivalCheckpointsCleared
+            }
+            _uiState.update {
+                it.copy(
+                    liveRace = lr.copy(
+                        rivalPos = nextStep,
+                        rivalTrail = lr.rivalTrail + nextStep,
+                        rivalCheckpointsCleared = nextBeacons,
+                        rivalIntentLabel = "LONG DETOUR",
+                        rivalTargetPos = target
+                    )
+                )
+            }
+            return
+        }
 
         val personality = lr.rivalPersonality
         val rivalRemainingBeacons = lr.remainingRivalCheckpoints
@@ -1657,8 +1779,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         when (decision) {
             is RivalDecision.ScanWait -> {
-                if (lr.rivalIntentLabel != decision.intentLabel) {
-                    _uiState.update { it.copy(liveRace = lr.copy(rivalIntentLabel = decision.intentLabel)) }
+                if (lr.rivalIntentLabel != decision.intentLabel || lr.rivalTargetPos != decision.targetPos) {
+                    _uiState.update {
+                        it.copy(
+                            liveRace = lr.copy(
+                                rivalIntentLabel = decision.intentLabel,
+                                rivalTargetPos = decision.targetPos
+                            )
+                        )
+                    }
                 }
                 return
             }
@@ -1674,7 +1803,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         liveRace = lr.copy(
                             blocks = updatedBlocks,
-                            rivalIntentLabel = decision.intentLabel
+                            rivalIntentLabel = decision.intentLabel,
+                            rivalTargetPos = decision.targetPos
                         )
                     )
                 }
@@ -1708,6 +1838,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                             lastBlastOrigins = listOf(decision.target),
                             lastChainDepth = 1,
                             rivalIntentLabel = decision.intentLabel,
+                            rivalTargetPos = decision.targetPos,
                             popups = (lr.popups + pop).takeLast(10)
                         )
                     )
@@ -1723,6 +1854,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     else -> return
                 }
                 if (lr.blocks.containsKey(nextStep.key)) return
+                val nextRivalTrail = when (decision) {
+                    is RivalDecision.BurstStep -> lr.rivalTrail + decision.intermediate + decision.to
+                    else -> lr.rivalTrail + nextStep
+                }
 
                 // Check if Rival captured an uncaptured Strategic Relay Beacon
                 var nextRivalBeacons = lr.rivalCheckpointsCleared
@@ -1767,11 +1902,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         it.copy(
                             liveRace = lr.copy(
                                 rivalPos = nextStep,
+                                rivalTrail = nextRivalTrail,
                                 rivalCheckpointsCleared = nextRivalBeacons,
                                 activeGoldenRift = nextGoldenRift,
                                 rivalRiftsStolen = nextRivalRifts,
                                 gems = nextGems,
                                 rivalIntentLabel = "FINISHED",
+                                rivalTargetPos = lr.finishPos,
                                 popups = nextPopups
                             )
                         )
@@ -1780,11 +1917,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     val updated = lr.copy(
                         rivalPos = nextStep,
+                        rivalTrail = nextRivalTrail,
                         rivalCheckpointsCleared = nextRivalBeacons,
                         activeGoldenRift = nextGoldenRift,
                         rivalRiftsStolen = nextRivalRifts,
                         gems = nextGems,
                         rivalIntentLabel = decision.intentLabel,
+                        rivalTargetPos = decision.targetPos,
                         popups = nextPopups
                     )
                     syncSoundtrackContext(updated, pausedOverride = false)
@@ -1994,7 +2133,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         val staminaGain = if (lr.activePower == PowerupType.SPEED) 1.0 else 0.5
         val practiceBonus = if (lr.isPractice) profile.value.staminaLevel * 0.25 else 0.0
-        var nextStamina = min(100.0, lr.stamina + staminaGain + practiceBonus)
+        val earlyGraceBonus = if (lr.isEarlyCampaignGrace) 0.45 else 0.0
+        var nextStamina = min(100.0, lr.stamina + staminaGain + practiceBonus + earlyGraceBonus)
         var nextScore = lr.score
         var nextTimer = lr.timer
         var nextPower = lr.activePower
@@ -2006,6 +2146,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         var nextGemsCollected = lr.gemsCollected
         var nextQuestGem = lr.questGemDone
         var nextComboTimer = lr.comboTimerTicks
+        var shieldAbsorbedSurge = false
         val newPopups = ArrayList<FloatingPopup>()
         var movedSoundPlayed = false
 
@@ -2027,7 +2168,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val curPos = GridPos(px, py)
         val curKey = curPos.key
 
-        // Volcano Lava Puddle hazard (-2s timer unless Shield Lv 2+ or active Shield powerup)
+        // Volcano Lava Puddle hazard (-2s timer unless Shield Lv 2+ or active Shield powerup;
+        // Blast Shield Tier 3+ converts lava heat into instant Kinetic Surge recharge + ULTRA energy!)
         if (lr.isPractice && curKey in lr.lavaPuddles) {
             val shieldProtects = lr.activePower == PowerupType.SHIELD || profile.value.shieldLevel >= 2
             if (!shieldProtects) {
@@ -2036,6 +2178,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 movedSoundPlayed = true
                 newPopups.add(nextPopup(px, py, "🌋 -2s", isPositive = false))
                 showToast("🌋 Lava Puddle! -2s (Forge Shield Lv.2+ resists)")
+            } else if (profile.value.shieldLevel >= 3) {
+                shieldAbsorbedSurge = true
+                newPopups.add(nextPopup(px, py, "🛡️ SURGE ABSORB!", isPositive = true))
             } else {
                 newPopups.add(nextPopup(px, py, "🛡️ RESISTED", isPositive = true))
             }
@@ -2243,7 +2388,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (!movedSoundPlayed) fx.playStep()
 
         recordedTickInputs.add(ReplayTickInput(direction = MoveDir.fromDelta(dx, dy)))
-        val nextSurgeCd = if (lr.isGauntlet && gauntletController.forceGrantSurgeCharge) 0 else lr.surgeCooldownTicks
+        if (shieldAbsorbedSurge && lr.ultraMechanicsEnabled) {
+            nextUltraCharge = (nextUltraCharge + 15).coerceAtMost(100)
+        }
+        val nextSurgeCd = if ((lr.isGauntlet && gauntletController.forceGrantSurgeCharge) || shieldAbsorbedSurge) 0 else lr.surgeCooldownTicks
         val nextGauntletStep = if (lr.isGauntlet) gauntletController.currentStep.value else lr.gauntletStep
 
         val nextExplored = lr.explored + computeVisibleKeys(curPos, nextVision, lr.boardSize)
@@ -2349,7 +2497,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         // Striking a fractured rock inside the glowing golden sweet-spot window (220ms..720ms)
         // rewards timing mastery with +1 Bonus DMG, 50% Stamina refund, +25 Score, and +14 Fever!
         val nowMs = System.currentTimeMillis()
-        val landedPrecisionCrit = lr.isPractice &&
+        val landedPrecisionCrit = lr.critMechanicsEnabled &&
             lr.critTargetPos == target &&
             nowMs in lr.critWindowStartMs..lr.critWindowEndMs
 
@@ -2371,6 +2519,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (lr.activePower == PowerupType.PICK) cost = ceil(cost / 2.0).toInt()
         if (lr.isPractice && profile.value.pickLevel > 0) {
             cost = max(1, ceil(cost * (1.0 - profile.value.pickLevel * 0.14)).toInt())
+        }
+        // Prevent early-game stamina frustration in Acts I-II (Lv.1-10) & Gauntlet
+        if (lr.isEarlyCampaignGrace) {
+            cost = max(1, floor(cost * 0.65).toInt())
         }
         if (landedPrecisionCrit) {
             cost = max(1, cost / 2)
@@ -2411,7 +2563,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         var nextQuestBreak = lr.questBreakDone
         var nextFeverCharge = lr.feverCharge
         var nextFeverSec = lr.feverRemainingSec
-        if (lr.isPractice && nextFeverSec == 0) {
+        if (lr.critMechanicsEnabled && nextFeverSec == 0) {
             // Active combo streak accelerates Fever charge!
             val baseStep = if (hasFeverAbility) 12 else 8
             val comboBoost = min(nextCombo, 6)
@@ -2619,14 +2771,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Open a fresh Precision Sweet-Spot Window on surviving rocks (220ms..720ms)
-        val nextCritTarget = if (lr.isPractice && remainingHp > 0) target else null
+        // Open a fresh Precision Sweet-Spot Window on surviving rocks (220ms..720ms) once unlocked (Lv.2+)
+        val nextCritTarget = if (lr.critMechanicsEnabled && remainingHp > 0) target else null
         val nextCritStart = if (nextCritTarget != null) nowMs + 220L else 0L
         val nextCritEnd = if (nextCritTarget != null) nowMs + 720L else 0L
 
         // Ignite full 10-second Fever 5x Mode at 100% charge!
         var ignitedFeverNow = false
-        if (lr.isPractice && nextFeverCharge >= 100 && nextFeverSec == 0) {
+        if (lr.critMechanicsEnabled && nextFeverCharge >= 100 && nextFeverSec == 0) {
             nextFeverSec = 10
             ignitedFeverNow = true
             fx.playFeverIgnite()
@@ -2659,14 +2811,25 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         var nextChallenges = lr.runChallenges
         var nextChallengeGems = lr.challengeGemsEarned
         var nextUltraCharge = lr.ultraCharge
+        var nextSurgeCooldown = lr.surgeCooldownTicks
         val brokenDelta = (nextBroken - lr.brokenCount).coerceAtLeast(0)
         val carvedShortcutNow = nextShortcutsCarved > lr.shortcutsCarved
-        if (lr.isPractice) {
+        if (lr.ultraMechanicsEnabled) {
             val siphon = if (MinerAbility.PLASMA_SIPHON in lr.unlockedAbilities) 1.3 else 1.0
             if (landedPrecisionCrit) nextUltraCharge = (nextUltraCharge + ceil(22 * siphon).toInt()).coerceAtMost(100)
             if (carvedShortcutNow) nextUltraCharge = (nextUltraCharge + ceil(25 * siphon).toInt()).coerceAtMost(100)
             if (didExplode) nextUltraCharge = (nextUltraCharge + ceil(18 * siphon).toInt()).coerceAtMost(100)
             if (brokenDelta > 0) nextUltraCharge = (nextUltraCharge + ceil(brokenDelta * 4 * siphon).toInt()).coerceAtMost(100)
+        }
+        // Transformative Forge Synergy — Blast Shield Tier 3+:
+        // Converts TNT blasts & Lava block hits into instant Kinetic Surge recharge + bonus ULTRA Core energy!
+        val hitHazardBlast = didExplode || (remainingHp <= 0 && block.special == BlockSpecial.LAVA)
+        if (lr.isPractice && profile.value.shieldLevel >= 3 && hitHazardBlast) {
+            nextSurgeCooldown = 0
+            if (lr.ultraMechanicsEnabled) {
+                nextUltraCharge = (nextUltraCharge + 15).coerceAtMost(100)
+            }
+            newPopups.add(nextPopup(lr.playerPos.x, lr.playerPos.y, "🛡️ SURGE ABSORB!", isPositive = true))
         }
 
         fun applyMiningChallenge(kind: ChallengeKind, delta: Int = 0, absoluteValue: Int? = null) {
@@ -2676,7 +2839,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 nextScore += ch.rewardScore
                 nextChallengeGems += ch.rewardGems
                 nextTimer += 4
-                if (lr.isPractice) nextUltraCharge = (nextUltraCharge + 30).coerceAtMost(100)
+                if (lr.ultraMechanicsEnabled) nextUltraCharge = (nextUltraCharge + 30).coerceAtMost(100)
                 fx.playChallengeComplete(eval.justCompletedAllThree)
                 newPopups.add(nextPopup(target.x, target.y, "🏆 ${ch.title} +${ch.rewardGems}💎", isPositive = true))
             }
@@ -2712,6 +2875,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             feverCharge = nextFeverCharge,
             feverRemainingSec = nextFeverSec,
             comboTimerTicks = if (lr.isPractice) 3 else lr.comboTimerTicks,
+            surgeCooldownTicks = nextSurgeCooldown,
             overdriveActive = nowOverdrive,
             score = nextScore,
             timer = nextTimer,
@@ -2912,13 +3076,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         fx.stopSoundtrack()
         fx.playLose()
         val lr = _uiState.value.liveRace ?: return
+        val playerDistRemaining = MazeGenerator.computeCircuitDistance(
+            from = lr.playerPos,
+            uncapturedBeacons = lr.remainingPlayerCheckpoints,
+            finishPos = lr.finishPos
+        )
+        val closeLoss = playerDistRemaining <= 6
         _uiState.update {
             it.copy(
                 liveRace = lr.copy(
                     tickCount = tick,
                     stamina = stamina,
                     status = RaceStatus.LOST,
-                    loseReason = reason
+                    loseReason = reason,
+                    wasCloseLoss = closeLoss
                 )
             )
         }

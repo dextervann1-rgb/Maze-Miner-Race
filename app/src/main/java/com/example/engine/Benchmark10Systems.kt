@@ -328,14 +328,28 @@ class FirstRunGauntletController {
         val GAUNTLET_START = GridPos(1, 7)
 
         /**
-         * Builds the handcrafted, deterministic 15×15 First-Run Playable Gauntlet chamber:
-         * - Start at (1,7) -> open hall to (2,7)
-         * - Step 1 DIG_CORRIDOR: soft dirt wall at (3,7)
+         * Builds the handcrafted, deterministic 15×15 First-Run Playable Gauntlet chamber with
+         * the signature "Aha!" Shortcut Moment:
+         * - Start at (1,7) alongside Rival Moss, who takes the long open upper detour corridor (y=2)
+         * - Step 1 DIG_CORRIDOR: glowing Smart-Sonar guides player to smash the 2-tile soft dirt shortcut (3,7)-(4,7)
          * - Step 2 TRIGGER_TNT: explosive TNT cluster at (5,7) + chained TNT at (6,7)
          * - Step 3 ACTIVATE_BEACON: Relay Beacon at (7,5) with gems guiding upward
          * - Step 4 UNLEASH_SURGE: open surge runway down column x=8 toward (8,9)
          * - Step 5 ENTER_PORTAL: Arcane Exit Portal at (8,13)
          */
+        val GAUNTLET_RIVAL_START = GridPos(1, 6)
+        val GAUNTLET_SHORTCUT_HINT: List<GridPos> = listOf(
+            GridPos(1, 7),
+            GridPos(2, 7),
+            GridPos(3, 7),
+            GridPos(4, 7),
+            GridPos(5, 7),
+            GridPos(6, 7),
+            GridPos(7, 7),
+            GridPos(7, 6),
+            GridPos(7, 5)
+        )
+
         fun buildGauntletMaze(): MazeState {
             val size = GAUNTLET_SIZE
             val maze = List(size) { IntArray(size) { 1 } }
@@ -343,10 +357,15 @@ class FirstRunGauntletController {
             val gems = LinkedHashSet<String>()
             val powers = LinkedHashMap<String, PowerupType>()
 
-            // Carve guided gauntlet corridors
+            // Carve guided gauntlet corridors + long upper open corridor for the Rival's detour!
             val openFloor = HashSet<GridPos>()
-            // Horizontal shaft (1,7)..(8,7)
+            // Player direct shaft (1,7)..(8,7)
             for (x in 1..8) openFloor.add(GridPos(x, 7))
+            // Rival's long open detour loop: up x=1 (y=2..6), across y=2 (x=1..11), down x=11 (y=2..5), back across y=5 (x=7..11)
+            for (y in 2..6) openFloor.add(GridPos(1, y))
+            for (x in 1..11) openFloor.add(GridPos(x, 2))
+            for (y in 2..5) openFloor.add(GridPos(11, y))
+            for (x in 7..11) openFloor.add(GridPos(x, 5))
             // Beacon alcove up at x=7, y=5..7 and connector to x=8
             for (y in 5..7) openFloor.add(GridPos(7, y))
             for (y in 5..13) openFloor.add(GridPos(8, y))
@@ -372,8 +391,9 @@ class FirstRunGauntletController {
                 }
             }
 
-            // Step 1: Soft 1-HP dirt wall blocking corridor at (3,7)
+            // Step 1: 2-tile soft 1-HP dirt shortcut wall at (3,7) & (4,7) — cuts 10+ tiles vs Rival's long detour!
             blocks["3,7"] = BlockState(kind = BlockKind.DIRT, hp = 1, max = 1)
+            blocks["4,7"] = BlockState(kind = BlockKind.DIRT, hp = 1, max = 1)
 
             // Step 2: Explosive TNT chain cluster at (5,7) & (6,7)
             blocks["5,7"] = BlockState(kind = BlockKind.DIRT, hp = 1, max = 1, special = BlockSpecial.EXPLOSIVE)
@@ -383,7 +403,6 @@ class FirstRunGauntletController {
 
             // Gem breadcrumbs leading the eye along every gauntlet beat
             gems.add("2,7")
-            gems.add("4,7")
             gems.add("7,6")
             gems.add("8,6")
             gems.add("8,8")

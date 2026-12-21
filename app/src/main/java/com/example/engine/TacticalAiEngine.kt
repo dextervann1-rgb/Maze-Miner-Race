@@ -31,31 +31,37 @@ data class WeightedPathResult(
 
 sealed interface RivalDecision {
     val intentLabel: String
+    val targetPos: GridPos?
 
     data class MoveStep(
         val to: GridPos,
-        override val intentLabel: String
+        override val intentLabel: String,
+        override val targetPos: GridPos? = to
     ) : RivalDecision
 
     data class BurstStep(
         val intermediate: GridPos,
         val to: GridPos,
-        override val intentLabel: String
+        override val intentLabel: String,
+        override val targetPos: GridPos? = to
     ) : RivalDecision
 
     data class MineWall(
         val target: GridPos,
         val power: Int = 1,
-        override val intentLabel: String
+        override val intentLabel: String,
+        override val targetPos: GridPos? = target
     ) : RivalDecision
 
     data class DetonateTnt(
         val target: GridPos,
-        override val intentLabel: String
+        override val intentLabel: String,
+        override val targetPos: GridPos? = target
     ) : RivalDecision
 
     data class ScanWait(
-        override val intentLabel: String = "SCANNING"
+        override val intentLabel: String = "SCANNING",
+        override val targetPos: GridPos? = null
     ) : RivalDecision
 }
 
@@ -529,12 +535,13 @@ object TacticalAiEngine {
         if (firstBlock != null) {
             val strikePower = if (personality == RivalPersonality.VEX && (overclockTier >= 1 || rivalTrailing)) 2 else 1
             return if (firstBlock.special == BlockSpecial.EXPLOSIVE && firstBlock.hp <= strikePower) {
-                RivalDecision.DetonateTnt(firstStep, "TNT BLAST")
+                RivalDecision.DetonateTnt(firstStep, "TNT BLAST", targetPos = firstStep)
             } else {
                 RivalDecision.MineWall(
                     target = firstStep,
                     power = strikePower,
-                    intentLabel = if (tacticalIntent == "RIFT HUNT") "RIFT BREACH" else "BREACHING"
+                    intentLabel = if (tacticalIntent == "RIFT HUNT") "RIFT BREACH" else "BREACHING",
+                    targetPos = firstStep
                 )
             }
         }
@@ -561,10 +568,11 @@ object TacticalAiEngine {
             RivalDecision.BurstStep(
                 intermediate = firstStep,
                 to = route.steps[1],
-                intentLabel = if (tacticalIntent == "RIFT HUNT") "RIFT SPRINT" else "SPRINTING"
+                intentLabel = if (tacticalIntent == "RIFT HUNT") "RIFT SPRINT" else "SPRINTING",
+                targetPos = target
             )
         } else {
-            RivalDecision.MoveStep(firstStep, tacticalIntent)
+            RivalDecision.MoveStep(firstStep, tacticalIntent, targetPos = target)
         }
     }
 
