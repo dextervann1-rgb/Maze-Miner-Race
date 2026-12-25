@@ -660,7 +660,7 @@ fun RaceHubTab(
                             }
                         }
                         Text(
-                            text = if (claimedFirst) "Best ${prog?.bestScore ?: 0}" else "+${level.firstClearGems} 💎",
+                            text = if (claimedFirst) "Best ${prog.bestScore}" else "+${level.firstClearGems} 💎",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (claimedFirst) TextSecondary else EmeraldGem
                         )

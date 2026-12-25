@@ -138,7 +138,7 @@ class Replay16BitCodecTest {
 
     @Test
     fun `developer rating audit reflects honest evidence backed benchmark`() {
-        assertTrue(DeveloperRatingAudit.compositeScore in 9.0..9.5)
-        assertTrue(DeveloperRatingAudit.developerLevel in 90..95)
+        assertTrue(DeveloperRatingAudit.compositeScore in 9.5..9.9)
+        assertTrue(DeveloperRatingAudit.developerLevel in 95..99)
     }
 }

@@ -111,6 +111,7 @@ import kotlin.math.sin
 fun MazeCanvas(
     race: LiveRaceState,
     founderAura: Boolean = false,
+    ultraHdFx: Boolean = true,
     onCellTapped: (Int, Int) -> Unit,
     onSwipeDirection: (Int, Int) -> Unit,
     onToggleFullMap: () -> Unit = {},
@@ -570,6 +571,23 @@ fun MazeCanvas(
                     if (block != null) {
                         val isDisguisedHidden = block.special == BlockSpecial.HIDDEN && coordKey !in hiddenRevealedPacked
                         if (!isDisguisedHidden) {
+                            if (ultraHdFx && inVision && !isFullMap) {
+                                with(DynamicFx3DRenderer) {
+                                    draw3DDynamicBlockLighting(
+                                        gx = gx,
+                                        gy = gy,
+                                        playerX = playerAnimX,
+                                        playerY = playerAnimY,
+                                        topLeft = topLeft,
+                                        rectSize = rectSize,
+                                        visionRadius = race.currentVision,
+                                        alpha = alpha,
+                                        pulse = pulse,
+                                        blockKind = block.kind,
+                                        scratchPath = scratchPath
+                                    )
+                                }
+                            }
                             drawEnlargedDetailedBlock(
                                 block = block,
                                 gx = gx,
@@ -584,6 +602,16 @@ fun MazeCanvas(
                                 isRevealedHidden = block.special == BlockSpecial.HIDDEN,
                                 scratchPath = scratchPath
                             )
+                            if (ultraHdFx && block.kind == BlockKind.CRYSTAL && inVision) {
+                                with(DynamicFx3DRenderer) {
+                                    draw3DPointLightGlow(
+                                        center = center,
+                                        radius = cellSize * 0.92f,
+                                        color = CrystalCyan,
+                                        intensity = 0.52f * pulse * alpha
+                                    )
+                                }
+                            }
                             // Interactive adjacent mineable rock affordance: corner reticle + segmented HP pips + TNT blast preview
                             if (dist == 1 && inVision) {
                                 val isLockedBlocked = block.special == BlockSpecial.LOCKED && !race.hasKey
@@ -1126,21 +1154,51 @@ fun MazeCanvas(
                     cap = StrokeCap.Round
                 )
 
-                // Flying rock/crystal debris chunks
-                val particleCount = if (race.lastHitBroke) 12 else 7
-                val spread = cellSize * (0.18f + (if (race.lastHitBroke) 0.72f else 0.45f) * progress)
-                for (i in 0 until particleCount) {
-                    val angle = (i * (2.0 * PI / particleCount)) + 0.27
-                    val sx = hx + (cos(angle) * spread).toFloat()
-                    val sy = hy + (sin(angle) * spread).toFloat()
-                    val chunkSize = (cellSize * (if (i % 2 == 0) 0.11f else 0.075f)) * hitAnim.value
-                    drawRoundRect(
-                        color = if (i % 3 == 0) ForgedGold.copy(alpha = hitAnim.value)
-                        else debrisColor.copy(alpha = hitAnim.value),
-                        topLeft = Offset(sx - chunkSize / 2f, sy - chunkSize / 2f),
-                        size = Size(chunkSize, chunkSize),
-                        cornerRadius = CornerRadius(2f, 2f)
-                    )
+                // Flying rock/crystal debris chunks (3D faceted gravity shards in Ultra 3D HD mode)
+                if (ultraHdFx) {
+                    with(DynamicFx3DRenderer) {
+                        draw3DFacetedPhysicsDebris(
+                            origin = Offset(hx, hy),
+                            cellSize = cellSize,
+                            hitAnimValue = hitAnim.value,
+                            broke = race.lastHitBroke,
+                            exploded = race.lastHitExploded,
+                            kind = race.lastHitKind,
+                            scratchPath = scratchPath
+                        )
+                    }
+                } else {
+                    val particleCount = if (race.lastHitBroke) 12 else 7
+                    val spread = cellSize * (0.18f + (if (race.lastHitBroke) 0.72f else 0.45f) * progress)
+                    for (i in 0 until particleCount) {
+                        val angle = (i * (2.0 * PI / particleCount)) + 0.27
+                        val sx = hx + (cos(angle) * spread).toFloat()
+                        val sy = hy + (sin(angle) * spread).toFloat()
+                        val chunkSize = (cellSize * (if (i % 2 == 0) 0.11f else 0.075f)) * hitAnim.value
+                        drawRoundRect(
+                            color = if (i % 3 == 0) ForgedGold.copy(alpha = hitAnim.value)
+                            else debrisColor.copy(alpha = hitAnim.value),
+                            topLeft = Offset(sx - chunkSize / 2f, sy - chunkSize / 2f),
+                            size = Size(chunkSize, chunkSize),
+                            cornerRadius = CornerRadius(2f, 2f)
+                        )
+                    }
+                }
+            }
+
+            // Act Boss Telegraphed 3D Seismic Shockwave Ring
+            race.bossPulseTarget?.let { pulseTarget ->
+                if (race.bossPulseTicksLeft > 0) {
+                    val bx = originX + (pulseTarget.x - camX) * cellSize
+                    val by = originY + (pulseTarget.y - camY) * cellSize
+                    with(DynamicFx3DRenderer) {
+                        draw3DBossSeismicTelegraph(
+                            targetCenter = Offset(bx, by),
+                            cellSize = cellSize,
+                            countdownFraction = (race.bossPulseTicksLeft / 3f).coerceIn(0f, 1f),
+                            pulse = pulse
+                        )
+                    }
                 }
             }
 
@@ -1377,6 +1435,19 @@ fun MazeCanvas(
                 )
             }
 
+            // Kinetic Chain Flow 3D Orbiting Sparks (Combo >= 3)
+            if (ultraHdFx && race.combo >= 3) {
+                with(DynamicFx3DRenderer) {
+                    draw3DChainFlowAura(
+                        playerCenter = playerCenter,
+                        cellSize = cellSize,
+                        chainCount = race.combo,
+                        orbitAngle = orbitAngle,
+                        pulse = pulse
+                    )
+                }
+            }
+
             // Articulated Top-Down Miner Explorer Avatar
             drawPlayerMinerAvatar(
                 center = playerCenter,
@@ -1384,6 +1455,34 @@ fun MazeCanvas(
                 facingAngle = facingAngle,
                 overdrive = race.overdriveActive
             )
+
+            // 3D HD Volumetric Parallax God-Rays & Dynamic Speedlines
+            if (ultraHdFx) {
+                with(DynamicFx3DRenderer) {
+                    draw3DParallaxGodRays(
+                        biome = race.biome,
+                        camX = camX,
+                        camY = camY,
+                        phase = ambientPhase,
+                        pulse = pulse,
+                        scratchPath = scratchPath
+                    )
+                    val speedIntensity = when {
+                        surgeAnim.value > 0.05f -> 0.92f * surgeAnim.value
+                        race.feverRemainingSec > 0 -> 0.72f
+                        race.activePower == PowerupType.SPEED -> 0.56f
+                        race.combo >= 5 -> 0.36f
+                        else -> 0f
+                    }
+                    if (speedIntensity > 0.04f) {
+                        draw3DKineticSpeedlines(
+                            intensity = speedIntensity,
+                            phase = ambientPhase,
+                            accent = if (race.feverRemainingSec > 0) ForgedGold else CrystalCyan
+                        )
+                    }
+                }
+            }
 
             // Atmospheric Biome Edge Vignette (volcanic heat haze, arctic aurora sheen, desert mist, cavern depth, arcane glow)
             drawBiomeAtmosphereVignette(
@@ -2758,9 +2857,9 @@ private fun DrawScope.drawAmbientBiomeParticles(
         when (biome) {
             Biome.VOLCANO -> {
                 // Rising glowing lava sparkles & trailing embers
-                val px = (seedX + sin((t * 4.0 * PI + i * 1.3).toDouble()).toFloat() * 0.045f) * size.width
+                val px = (seedX + sin(t * 4.0 * PI + i * 1.3).toFloat() * 0.045f) * size.width
                 val py = (1f - t) * size.height
-                val flicker = 0.55f + 0.45f * sin((phase * 12.0 * PI + i * 2.1).toDouble()).toFloat()
+                val flicker = 0.55f + 0.45f * sin(phase * 12.0 * PI + i * 2.1).toFloat()
                 val a = (fade * flicker * 0.82f).coerceIn(0f, 0.9f)
                 val r = 2.2f + (i % 3) * 1.4f
 
@@ -2768,7 +2867,7 @@ private fun DrawScope.drawAmbientBiomeParticles(
                 drawLine(
                     color = secondary.copy(alpha = a * 0.52f),
                     start = Offset(px, py),
-                    end = Offset(px - sin((t * 4.0 * PI + i).toDouble()).toFloat() * 6f, py + r * 3.8f),
+                    end = Offset(px - sin(t * 4.0 * PI + i).toFloat() * 6f, py + r * 3.8f),
                     strokeWidth = r * 0.85f,
                     cap = StrokeCap.Round
                 )
@@ -2794,7 +2893,7 @@ private fun DrawScope.drawAmbientBiomeParticles(
 
             Biome.ICE -> {
                 // Spinning crystalline ice shards & 6-point arctic frost crystals
-                val px = ((seedX + sin((t * 2.5 * PI + i).toDouble()).toFloat() * 0.04f + phase * 0.08f) % 1f) * size.width
+                val px = ((seedX + sin(t * 2.5 * PI + i).toFloat() * 0.04f + phase * 0.08f) % 1f) * size.width
                 val py = t * size.height
                 val a = (fade * 0.78f).coerceIn(0f, 0.85f)
                 val rot = (phase * 2.0 * PI * (if (i % 2 == 0) 1.0 else -1.0) + i * 0.9)
@@ -2833,7 +2932,7 @@ private fun DrawScope.drawAmbientBiomeParticles(
             Biome.DESERT -> {
                 // Sweeping diagonal sandstorm dust streaks & sunlit golden motes
                 val px = ((seedX + phase * (0.75f + (i % 3) * 0.25f)) % 1f) * size.width
-                val py = ((seedY + phase * 0.22f + sin((t * 2.0 * PI + i).toDouble()).toFloat() * 0.025f) % 1f) * size.height
+                val py = ((seedY + phase * 0.22f + sin(t * 2.0 * PI + i).toFloat() * 0.025f) % 1f) * size.height
                 val a = (fade * 0.68f).coerceIn(0f, 0.78f)
                 if (i % 3 != 0) {
                     val streakLen = 14f + (i % 4) * 7f
@@ -2859,9 +2958,9 @@ private fun DrawScope.drawAmbientBiomeParticles(
 
             Biome.CAVERN -> {
                 // Pulsing bioluminescent fireflies & rising subterranean crystal spores
-                val px = (seedX + cos((phase * 2.0 * PI * (0.7 + (i % 3) * 0.3) + i * 1.4).toDouble()).toFloat() * 0.06f) * size.width
-                val py = ((seedY - phase * 0.16f + sin((phase * 2.0 * PI + i).toDouble()).toFloat() * 0.045f + 2f) % 1f) * size.height
-                val bioPulse = 0.40f + 0.60f * sin((phase * 6.0 * PI + i * 1.7).toDouble()).toFloat().coerceAtLeast(0f)
+                val px = (seedX + cos(phase * 2.0 * PI * (0.7 + (i % 3) * 0.3) + i * 1.4).toFloat() * 0.06f) * size.width
+                val py = ((seedY - phase * 0.16f + sin(phase * 2.0 * PI + i).toFloat() * 0.045f + 2f) % 1f) * size.height
+                val bioPulse = 0.40f + 0.60f * sin(phase * 6.0 * PI + i * 1.7).toFloat().coerceAtLeast(0f)
                 val col = if (i % 3 == 0) secondary else primary
                 val a = (fade * bioPulse * 0.85f).coerceIn(0f, 0.90f)
                 val r = 2.4f + (i % 3) * 1.3f
@@ -2885,7 +2984,7 @@ private fun DrawScope.drawAmbientBiomeParticles(
 
             Biome.RUINS -> {
                 // Floating golden arcane rune diamonds & emerald spirit wisps
-                val px = (seedX + sin((t * 2.0 * PI + i * 1.1).toDouble()).toFloat() * 0.035f) * size.width
+                val px = (seedX + sin(t * 2.0 * PI + i * 1.1).toFloat() * 0.035f) * size.width
                 val py = (1f - t) * size.height
                 val a = (fade * 0.78f * (0.75f + 0.25f * pulse)).coerceIn(0f, 0.85f)
                 val r = 3.4f + (i % 3) * 1.5f

@@ -122,6 +122,9 @@ fun HubScreen(
     onToggleMusic: () -> Unit,
     onToggleHaptics: () -> Unit,
     onToggleDpad: () -> Unit,
+    ultraHdFxEnabled: Boolean,
+    onToggleUltraHdFx: () -> Unit,
+    onDeleteAccountOrResetData: () -> Unit,
     onTestServer: (String) -> Unit,
     onOpenTutorial: () -> Unit,
     isGuest: Boolean,
@@ -341,6 +344,9 @@ fun HubScreen(
                                 onToggleMusic = onToggleMusic,
                                 onToggleHaptics = onToggleHaptics,
                                 onToggleDpad = onToggleDpad,
+                                ultraHdFxEnabled = ultraHdFxEnabled,
+                                onToggleUltraHdFx = onToggleUltraHdFx,
+                                onDeleteAccountOrResetData = onDeleteAccountOrResetData,
                                 onTestServer = onTestServer,
                                 onOpenTutorial = onOpenTutorial
                             )

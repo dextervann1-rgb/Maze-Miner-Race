@@ -339,6 +339,26 @@ class GameRepository(private val dao: GameDao) {
             UpgradePurchaseOutcome.SUCCESS to updated
         }
 
+    /**
+     * Permanently clears local Room progression, ghost trails, and leaderboard rows,
+     * preserving the user's selected UI language & audio toggles.
+     */
+    suspend fun resetAllLocalData(): PlayerProfileEntity = withContext(Dispatchers.IO) {
+        val current = ensureProfileInitialized()
+        dao.clearLeaderboard()
+        dao.clearCampaignProgress()
+        dao.clearGhostTrails()
+        val fresh = PlayerProfileEntity(
+            languageCode = current.languageCode,
+            soundEnabled = current.soundEnabled,
+            musicEnabled = current.musicEnabled,
+            hapticsEnabled = current.hapticsEnabled,
+            showDpad = current.showDpad
+        )
+        dao.upsertProfile(fresh)
+        fresh
+    }
+
     companion object {
         fun encodeTrail(trail: List<GridPos>): String =
             trail.joinToString(";") { "${it.x},${it.y}" }
@@ -355,15 +375,6 @@ class GameRepository(private val dao: GameDao) {
             }
         }
     }
-}
-
-fun PlayerProfileEntity.levelFor(upgrade: UpgradeType): Int = when (upgrade) {
-    UpgradeType.TITANIUM_PICK -> pickLevel
-    UpgradeType.LANTERN_OPTICS -> lanternLevel
-    UpgradeType.STAMINA_FLASK -> staminaLevel
-    UpgradeType.SONAR_RIG -> sonarLevel
-    UpgradeType.GEM_HARVESTER -> harvesterLevel
-    UpgradeType.BLAST_SHIELD -> shieldLevel
 }
 
 fun PlayerProfileEntity.withUpgradeLevel(upgrade: UpgradeType, newLevel: Int): PlayerProfileEntity =

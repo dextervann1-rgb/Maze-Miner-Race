@@ -1,6 +1,6 @@
 {
   "name": "Maze Miner Race",
-  "description": "Deterministic arcade maze mining race with rival AI, 5 biomes, upgrade forge, SQLite anti-cheat leaderboard, and 11 languages.",
+  "description": "Commercial 3D HD Dynamic FX maze mining racer with tactical A* rivals, stereo spatial audio, 32 campaign stages, Mastery Forge, Ghost Racers, Live PvP, and 11 languages.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

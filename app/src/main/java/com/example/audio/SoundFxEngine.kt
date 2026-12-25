@@ -2,7 +2,9 @@ package com.example.audio
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
 import android.os.VibrationEffect
@@ -17,14 +19,16 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
 
 /**
- * Adaptive Procedural Soundtrack & Dynamic Sound Effects Engine.
- * - Real-time biome-adaptive synthwave subterranean soundtrack via streaming AudioTrack
- * - Dynamic intensity scaling (tempo & bright lead layer accelerate during low-timer panic or combos)
- * - Material-specific & combo-pitch-scaled sound effects + haptic impulses
+ * 3D HD Stereo Adaptive Soundtrack & Spatial Sound Effects Engine.
+ * - Real-time stereo-widened biome-adaptive synthwave subterranean soundtrack via streaming AudioTrack
+ * - Proper Android AudioFocus management for commercial-grade coexistence with calls & system audio
+ * - Equal-power 3D stereo panning (L/R) for material hits, explosions, Golden Rifts, and Boss seismic cues
+ * - Dynamic intensity scaling (tempo, stereo shimmer & lead layer accelerate during combos & low timer)
  */
 class SoundFxEngine(private val context: Context) {
 
@@ -60,7 +64,58 @@ class SoundFxEngine(private val context: Context) {
     private var musicPaused: Boolean = false
 
     @Volatile
+    private var audioFocusDucked: Boolean = false
+
+    @Volatile
     private var duckUntilMs: Long = 0L
+
+    private val audioManager: AudioManager? =
+        context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private var focusRequest: AudioFocusRequest? = null
+
+    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                musicPaused = true
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                audioFocusDucked = true
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                audioFocusDucked = false
+            }
+        }
+    }
+
+    private fun requestGameAudioFocus() {
+        runCatching {
+            val am = audioManager ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = focusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_GAME)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    .setAcceptsDelayedFocusGain(true)
+                    .setOnAudioFocusChangeListener(focusChangeListener)
+                    .build()
+                    .also { focusRequest = it }
+                am.requestAudioFocus(req)
+            }
+        }
+    }
+
+    private fun abandonGameAudioFocus() {
+        runCatching {
+            val am = audioManager ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                focusRequest?.let { am.abandonAudioFocusRequest(it) }
+            }
+        }
+    }
 
     private fun triggerAudioDucking(durationMs: Long = 440L) {
         val target = System.currentTimeMillis() + durationMs
@@ -106,15 +161,16 @@ class SoundFxEngine(private val context: Context) {
         musicPaused = false
         if (!musicEnabled) return
         if (musicJob?.isActive == true) return
+        requestGameAudioFocus()
 
         musicJob = scope.launch {
             runCatching {
                 val sampleRate = 22050
                 val minBuf = AudioTrack.getMinBufferSize(
                     sampleRate,
-                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.CHANNEL_OUT_STEREO,
                     AudioFormat.ENCODING_PCM_16BIT
-                ).coerceAtLeast(4096)
+                ).coerceAtLeast(8192)
 
                 val track = AudioTrack.Builder()
                     .setAudioAttributes(
@@ -127,7 +183,7 @@ class SoundFxEngine(private val context: Context) {
                         AudioFormat.Builder()
                             .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                             .setSampleRate(sampleRate)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                             .build()
                     )
                     .setBufferSizeInBytes(minBuf * 2)
@@ -136,7 +192,8 @@ class SoundFxEngine(private val context: Context) {
 
                 track.play()
                 var stepIndex = 0
-                var lpfState = 0.0
+                var lpfStateL = 0.0
+                var lpfStateR = 0.0
                 var subPhase = 0.0
                 var padPhase = 0.0
                 var chordPhase = 0.0
@@ -146,7 +203,7 @@ class SoundFxEngine(private val context: Context) {
                 try {
                     while (isActive && musicEnabled) {
                         if (musicPaused) {
-                            val silence = ShortArray(sampleRate / 10)
+                            val silence = ShortArray((sampleRate / 10) * 2)
                             track.write(silence, 0, silence.size)
                             continue
                         }
@@ -158,7 +215,7 @@ class SoundFxEngine(private val context: Context) {
                         val bpmBoost = 1.0 + (intensity * 0.30) + (if (fever) 0.05 else 0.0)
                         val stepDurationSec = (60.0 / (theme.bpm * bpmBoost)) / 2.0 // 8th notes
                         val samplesPerStep = (sampleRate * stepDurationSec).toInt().coerceIn(1600, 12000)
-                        val buf = ShortArray(samplesPerStep)
+                        val buf = ShortArray(samplesPerStep * 2)
 
                         val bassFreq = theme.bassPattern[stepIndex % theme.bassPattern.size]
                         val arpFreq = theme.arpPattern[stepIndex % theme.arpPattern.size]
@@ -173,12 +230,19 @@ class SoundFxEngine(private val context: Context) {
                         val hasLead = (intensity > 0.22 || fever || climax > 0.2) && (stepIndex % 2 == 0 || fever)
                         val leadFreq = if (fever && stepIndex % 4 == 3) arpFreq * 2.5 else arpFreq * 2.0
 
+                        // Dynamic stereo pan drift for crystalline arpeggio & lead shimmer
+                        val arpPan = sin(2.0 * PI * (stepIndex % 8) / 8.0) * 0.48
+                        val arpGainL = cos((arpPan + 1.0) * PI * 0.25)
+                        val arpGainR = sin((arpPan + 1.0) * PI * 0.25)
+                        val leadGainL = arpGainR
+                        val leadGainR = arpGainL
+
                         // Dynamic low-pass filter sweep opens progressively with intensity & fever
                         val sweepLfo = 0.5 + 0.5 * sin(2.0 * PI * (stepIndex % 16) / 16.0)
                         val cutoffAlpha = (0.14 + 0.22 * sweepLfo + 0.36 * intensity + (if (fever) 0.12 else 0.0))
                             .coerceIn(0.10, 0.84)
 
-                        val isDucked = System.currentTimeMillis() < duckUntilMs
+                        val isDucked = System.currentTimeMillis() < duckUntilMs || audioFocusDucked
                         val targetDuck = if (isDucked) 0.28 else 1.0
 
                         for (i in 0 until samplesPerStep) {
@@ -195,33 +259,34 @@ class SoundFxEngine(private val context: Context) {
                             noiseState = noiseState xor (noiseState shl 5)
                             val noise = (noiseState and 0xFFFF) / 32768.0 - 1.0
 
-                            // Continuous warm sub-bass & fifth pad (phase-continuous across steps)
+                            // Continuous warm sub-bass & wide stereo fifth pad (phase-continuous across steps)
                             subPhase += 2.0 * PI * subFreq / sampleRate
                             padPhase += 2.0 * PI * padFreq / sampleRate
                             chordPhase += 2.0 * PI * chordFreq / sampleRate
                             if (subPhase > 2.0 * PI) subPhase -= 2.0 * PI
                             if (padPhase > 2.0 * PI) padPhase -= 2.0 * PI
                             if (chordPhase > 2.0 * PI) chordPhase -= 2.0 * PI
-                            val climaxSwell = (climax * 0.055 + if (fever) 0.035 else 0.0) * sin(chordPhase)
-                            val warmPad = sin(subPhase) * (0.085 + intensity * 0.025) +
-                                sin(padPhase) * (0.035 + climax * 0.025) +
-                                climaxSwell
+                            val subCenter = sin(subPhase) * (0.085 + intensity * 0.025)
+                            val padL = sin(padPhase) * (0.036 + climax * 0.026) +
+                                (climax * 0.055 + if (fever) 0.036 else 0.0) * sin(chordPhase)
+                            val padR = sin(padPhase + 0.45) * (0.036 + climax * 0.026) +
+                                (climax * 0.055 + if (fever) 0.036 else 0.0) * cos(chordPhase)
 
-                            // Driving bass pulse with richer overtones as intensity climbs
+                            // Driving center-anchored bass pulse with richer overtones as intensity climbs
                             val bassEnv = exp(-3.8 * norm)
-                            val bassWave = sin(2.0 * PI * bassFreq * t) +
+                            val bassWave = (sin(2.0 * PI * bassFreq * t) +
                                 (0.28 + 0.16 * intensity) * sin(4.0 * PI * bassFreq * t) +
-                                (0.14 * intensity) * sin(6.0 * PI * bassFreq * t)
+                                (0.14 * intensity) * sin(6.0 * PI * bassFreq * t)) * bassEnv * (0.095 + 0.02 * intensity)
 
-                            // Crystalline arpeggio voice
+                            // Stereo-panned crystalline arpeggio voice
                             val arpEnv = exp(-7.2 * norm)
-                            val arpWave = sin(2.0 * PI * arpFreq * t) +
-                                0.15 * intensity * sin(4.0 * PI * arpFreq * t)
+                            val arpSample = (sin(2.0 * PI * arpFreq * t) +
+                                0.15 * intensity * sin(4.0 * PI * arpFreq * t)) * arpEnv * (0.082 + 0.022 * intensity)
 
-                            // Punchy driving kick drum
+                            // Punchy center kick drum
                             val kick = if (hasKick) {
                                 val kickFreq = (120.0 + 25.0 * intensity) * exp(-28.0 * t) + 38.0
-                                sin(2.0 * PI * kickFreq * t) * exp(-17.0 * norm) * (0.42 + 0.14 * intensity)
+                                sin(2.0 * PI * kickFreq * t) * exp(-17.0 * norm) * (0.42 + 0.14 * intensity) * 0.115
                             } else 0.0
 
                             // Crisp snare/clap backbeat at medium-high intensity
@@ -231,27 +296,32 @@ class SoundFxEngine(private val context: Context) {
                                 (snareTone + snareNoise) * (0.055 + 0.055 * intensity)
                             } else 0.0
 
-                            // Metallic hi-hat / 16th-note pulse for adrenaline momentum
+                            // Metallic hi-hat / 16th-note pulse for adrenaline momentum (slight R stereo offset)
                             val hat = if (hasHat) {
                                 val subNorm = if (doubleHat) (norm * 2.0) % 1.0 else norm
                                 noise * exp(-28.0 * subNorm) * (0.028 + 0.035 * intensity)
                             } else 0.0
 
-                            // Dynamic intensity lead shimmer
-                            val leadLevel = (0.14 * intensity + if (fever) 0.08 else 0.0 + climax * 0.07)
+                            // Counter-panned dynamic intensity lead shimmer
+                            val leadLevel = (0.14 * intensity + if (fever) 0.085 else 0.0 + climax * 0.075)
                             val lead = if (hasLead) {
                                 (sin(2.0 * PI * leadFreq * t) + 0.25 * sin(4.0 * PI * leadFreq * t)) *
                                     exp(-8.5 * norm) * leadLevel
                             } else 0.0
 
-                            // Apply sweeping 1-pole low-pass filter to synth layers for analog warmth
-                            val synthRaw = bassWave * bassEnv * (0.095 + 0.02 * intensity) +
-                                arpWave * arpEnv * (0.075 + 0.02 * intensity) + lead
-                            lpfState += cutoffAlpha * (synthRaw - lpfState)
+                            // Dual-channel sweeping low-pass filter for warm stereo analog depth
+                            val synthRawL = bassWave + arpSample * arpGainL + lead * leadGainL
+                            val synthRawR = bassWave + arpSample * arpGainR + lead * leadGainR
+                            lpfStateL += cutoffAlpha * (synthRawL - lpfStateL)
+                            lpfStateR += cutoffAlpha * (synthRawR - lpfStateR)
 
-                            val mixed = ((lpfState + warmPad + kick * 0.115 + snare + hat) * duckGain)
+                            val mixedL = ((lpfStateL + subCenter + padL + kick + snare * 1.06 + hat * 0.78) * duckGain)
                                 .coerceIn(-0.88, 0.88)
-                            buf[i] = (mixed * Short.MAX_VALUE).toInt().toShort()
+                            val mixedR = ((lpfStateR + subCenter + padR + kick + snare * 0.94 + hat * 1.22) * duckGain)
+                                .coerceIn(-0.88, 0.88)
+                            val frameIdx = i * 2
+                            buf[frameIdx] = (mixedL * Short.MAX_VALUE).toInt().toShort()
+                            buf[frameIdx + 1] = (mixedR * Short.MAX_VALUE).toInt().toShort()
                         }
 
                         track.write(buf, 0, buf.size)
@@ -262,6 +332,7 @@ class SoundFxEngine(private val context: Context) {
                         track.stop()
                         track.release()
                     }
+                    abandonGameAudioFocus()
                 }
             }
         }
@@ -270,6 +341,7 @@ class SoundFxEngine(private val context: Context) {
     fun stopSoundtrack() {
         musicJob?.cancel()
         musicJob = null
+        abandonGameAudioFocus()
     }
 
     // --- Dynamic Material & Combo-Scaled Sound Effects ---
@@ -282,7 +354,13 @@ class SoundFxEngine(private val context: Context) {
         playSweep(startHz = 740.0, endHz = 1280.0, durationMs = 105, volume = 0.19f)
     }
 
-    fun playMineHit(kind: BlockKind = BlockKind.STONE, combo: Int = 0, remainingHp: Int = 1, maxHp: Int = 2) {
+    fun playMineHit(
+        kind: BlockKind = BlockKind.STONE,
+        combo: Int = 0,
+        remainingHp: Int = 1,
+        maxHp: Int = 2,
+        pan: Float = 0f
+    ) {
         val baseFreq = when (kind) {
             BlockKind.DIRT -> 170.0
             BlockKind.STONE -> 240.0
@@ -297,7 +375,8 @@ class SoundFxEngine(private val context: Context) {
             baseHz = baseFreq + pitchBoost + hpPitchRise,
             metallic = kind == BlockKind.IRON || kind == BlockKind.CRYSTAL || kind == BlockKind.GAMBLE,
             durationMs = 64,
-            volume = 0.27f
+            volume = 0.27f,
+            pan = pan
         )
         vibrate(14L)
     }
@@ -312,7 +391,7 @@ class SoundFxEngine(private val context: Context) {
         if (urgent) vibrate(16L)
     }
 
-    fun playBlockBreak(kind: BlockKind = BlockKind.STONE, combo: Int = 0) {
+    fun playBlockBreak(kind: BlockKind = BlockKind.STONE, combo: Int = 0, pan: Float = 0f) {
         val baseFreq = when (kind) {
             BlockKind.DIRT -> 255.0
             BlockKind.STONE -> 345.0
@@ -333,7 +412,7 @@ class SoundFxEngine(private val context: Context) {
                 (baseFreq * 1.26 + boost) to 76
             )
         }
-        playSequence(notes, volume = 0.28f)
+        playSequence(notes, volume = 0.28f, pan = pan)
         vibrate(30L)
     }
 
@@ -341,17 +420,18 @@ class SoundFxEngine(private val context: Context) {
      * Bright crystalline harmonic ping + metallic ring scaled by Precision Crit streak,
      * paired with a crisp dual-pulse haptic click so timed strikes feel unmistakable.
      */
-    fun playPrecisionCrit(critStreak: Int) {
+    fun playPrecisionCrit(critStreak: Int, pan: Float = 0f) {
         triggerAudioDucking(220L)
         val streakFactor = 1.0 + (critStreak.coerceIn(1, 6) - 1) * 0.065
-        playImpactHit(baseHz = 620.0 * streakFactor, metallic = true, durationMs = 52, volume = 0.30f)
+        playImpactHit(baseHz = 620.0 * streakFactor, metallic = true, durationMs = 52, volume = 0.30f, pan = pan)
         playSequence(
             listOf(
                 (1046.5 * streakFactor) to 38,
                 (1318.5 * streakFactor) to 46,
                 (1567.98 * streakFactor) to 82
             ),
-            volume = 0.28f
+            volume = 0.28f,
+            pan = pan
         )
         vibrateWaveform(longArrayOf(0L, 16L, 18L, 28L), intArrayOf(0, 175, 0, 245))
     }
@@ -471,9 +551,9 @@ class SoundFxEngine(private val context: Context) {
         vibrate(34L)
     }
 
-    fun playExplosion() {
+    fun playExplosion(pan: Float = 0f) {
         triggerAudioDucking(580L)
-        playExplosionBlast(durationMs = 240, volume = 0.42f)
+        playExplosionBlast(durationMs = 240, volume = 0.42f, pan = pan)
         vibrateWaveform(longArrayOf(0L, 52L, 36L, 68L), intArrayOf(0, 255, 0, 175))
     }
 
@@ -481,14 +561,15 @@ class SoundFxEngine(private val context: Context) {
      * Escalating layered detonation for recursive TNT Chain Blasts (depth 1..3).
      * Deepens sub-bass punch, adds a bright golden overtone sting, and intensifies haptic shockwave.
      */
-    fun playChainExplosion(depth: Int) {
+    fun playChainExplosion(depth: Int, pan: Float = 0f) {
         val tier = depth.coerceIn(1, 3)
         triggerAudioDucking(620L + tier * 90L)
-        playExplosionBlast(durationMs = 250 + tier * 35, volume = (0.42f + tier * 0.05f).coerceAtMost(0.56f))
+        playExplosionBlast(durationMs = 250 + tier * 35, volume = (0.42f + tier * 0.05f).coerceAtMost(0.56f), pan = pan)
         val stingHz = 360.0 + tier * 135.0
         playSequence(
             listOf(stingHz to 42, (stingHz * 1.35) to 78),
-            volume = 0.24f + tier * 0.03f
+            volume = 0.24f + tier * 0.03f,
+            pan = pan
         )
         vibrateWaveform(
             longArrayOf(0L, 48L + tier * 12L, 28L, 64L + tier * 14L, 24L, 40L),
@@ -496,9 +577,29 @@ class SoundFxEngine(private val context: Context) {
         )
     }
 
-    fun playHazard() {
+    /**
+     * Deep directional seismic warning pulse when an Act Boss Rival telegraphs a shockwave.
+     */
+    fun playBossSeismicWarning(pan: Float = 0f) {
+        triggerAudioDucking(360L)
+        playSweep(startHz = 210.0, endHz = 72.0, durationMs = 210, volume = 0.34f, pan = pan)
+        vibrateWaveform(longArrayOf(0L, 34L, 30L, 44L), intArrayOf(0, 195, 0, 240))
+    }
+
+    /**
+     * Harmonic kinetic resonance chime when player hits 3+ rapid breaks (Kinetic Chain Flow).
+     */
+    fun playChainFlowSurge(combo: Int) {
+        val lift = 1.0 + (combo.coerceIn(3, 9) - 3) * 0.045
+        playSequence(
+            listOf((659.25 * lift) to 36, (987.77 * lift) to 46, (1318.5 * lift) to 76),
+            volume = 0.25f
+        )
+    }
+
+    fun playHazard(pan: Float = 0f) {
         triggerAudioDucking(320L)
-        playSequence(listOf(255.0 to 65, 185.0 to 70, 140.0 to 115), volume = 0.30f)
+        playSequence(listOf(255.0 to 65, 185.0 to 70, 140.0 to 115), volume = 0.30f, pan = pan)
         vibrate(48L)
     }
 
@@ -517,7 +618,13 @@ class SoundFxEngine(private val context: Context) {
         vibrate(95L)
     }
 
-    private fun playImpactHit(baseHz: Double, metallic: Boolean, durationMs: Int, volume: Float) {
+    private fun playImpactHit(
+        baseHz: Double,
+        metallic: Boolean,
+        durationMs: Int,
+        volume: Float,
+        pan: Float = 0f
+    ) {
         if (!soundEnabled) return
         scope.launch {
             runCatching {
@@ -543,12 +650,12 @@ class SoundFxEngine(private val context: Context) {
                         .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
                         .toShort()
                 }
-                playStaticBuffer(buffer, sampleRate, durationMs.toLong())
+                playStaticBuffer(buffer, sampleRate, durationMs.toLong(), pan = pan)
             }
         }
     }
 
-    private fun playExplosionBlast(durationMs: Int, volume: Float) {
+    private fun playExplosionBlast(durationMs: Int, volume: Float, pan: Float = 0f) {
         if (!soundEnabled) return
         scope.launch {
             runCatching {
@@ -576,7 +683,7 @@ class SoundFxEngine(private val context: Context) {
                         .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
                         .toShort()
                 }
-                playStaticBuffer(buffer, sampleRate, durationMs.toLong())
+                playStaticBuffer(buffer, sampleRate, durationMs.toLong(), pan = pan)
             }
         }
     }
@@ -697,12 +804,12 @@ class SoundFxEngine(private val context: Context) {
         }
     }
 
-    private fun playTone(freqHz: Double, durationMs: Int, volume: Float) {
+    private fun playTone(freqHz: Double, durationMs: Int, volume: Float, pan: Float = 0f) {
         if (!soundEnabled) return
-        playSequence(listOf(freqHz to durationMs), volume)
+        playSequence(listOf(freqHz to durationMs), volume, pan = pan)
     }
 
-    private fun playSweep(startHz: Double, endHz: Double, durationMs: Int, volume: Float) {
+    private fun playSweep(startHz: Double, endHz: Double, durationMs: Int, volume: Float, pan: Float = 0f) {
         if (!soundEnabled) return
         scope.launch {
             runCatching {
@@ -721,12 +828,12 @@ class SoundFxEngine(private val context: Context) {
                         .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
                         .toShort()
                 }
-                playStaticBuffer(buffer, sampleRate, durationMs.toLong())
+                playStaticBuffer(buffer, sampleRate, durationMs.toLong(), pan = pan)
             }
         }
     }
 
-    private fun playSequence(notes: List<Pair<Double, Int>>, volume: Float) {
+    private fun playSequence(notes: List<Pair<Double, Int>>, volume: Float, pan: Float = 0f) {
         if (!soundEnabled) return
         scope.launch {
             runCatching {
@@ -748,12 +855,31 @@ class SoundFxEngine(private val context: Context) {
                     offset += count
                 }
                 val totalMs = notes.sumOf { it.second }.toLong()
-                playStaticBuffer(buffer, sampleRate, totalMs)
+                playStaticBuffer(buffer, sampleRate, totalMs, pan = pan)
             }
         }
     }
 
-    private suspend fun playStaticBuffer(buffer: ShortArray, sampleRate: Int, durationMs: Long) {
+    /**
+     * Plays a mono synthesized SFX buffer through a true Stereo AudioTrack with equal-power
+     * 3D panning (-1f hard left .. 0f center .. +1f hard right).
+     */
+    private suspend fun playStaticBuffer(
+        monoBuffer: ShortArray,
+        sampleRate: Int,
+        durationMs: Long,
+        pan: Float = 0f
+    ) {
+        val clampedPan = pan.coerceIn(-0.95f, 0.95f).toDouble()
+        val angle = (clampedPan + 1.0) * (PI * 0.25)
+        val gainL = cos(angle)
+        val gainR = sin(angle)
+        val stereo = ShortArray(monoBuffer.size * 2)
+        for (i in monoBuffer.indices) {
+            val s = monoBuffer[i].toDouble()
+            stereo[i * 2] = (s * gainL).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            stereo[i * 2 + 1] = (s * gainR).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        }
         val track = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -765,13 +891,13 @@ class SoundFxEngine(private val context: Context) {
                 AudioFormat.Builder()
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                     .setSampleRate(sampleRate)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                     .build()
             )
-            .setBufferSizeInBytes(buffer.size * 2)
+            .setBufferSizeInBytes(stereo.size * 2)
             .setTransferMode(AudioTrack.MODE_STATIC)
             .build()
-        track.write(buffer, 0, buffer.size)
+        track.write(stereo, 0, stereo.size)
         track.play()
         kotlinx.coroutines.delay(durationMs + 40L)
         track.stop()

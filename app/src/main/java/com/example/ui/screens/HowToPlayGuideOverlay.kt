@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Build
@@ -128,7 +129,7 @@ fun HowToPlayGuideOverlay(
                             border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.55f))
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.MenuBook,
+                                imageVector = Icons.AutoMirrored.Filled.MenuBook,
                                 contentDescription = null,
                                 tint = ForgedGold,
                                 modifier = Modifier

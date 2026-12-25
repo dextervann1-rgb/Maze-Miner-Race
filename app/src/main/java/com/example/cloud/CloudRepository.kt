@@ -219,6 +219,35 @@ class CloudRepository(
         }
     }
 
+    /**
+     * Google Play Account Deletion Compliance:
+     * Permanently deletes the signed-in user's /users/{uid} cloud save document and any
+     * community maze seeds authored by this user (all strictly permitted by firestore.rules).
+     */
+    suspend fun deleteUserCloudData(): Result<Unit> {
+        val uid = auth.currentUser?.uid
+        if (uid.isNullOrBlank()) {
+            return Result.failure(IllegalStateException("No signed-in user to delete."))
+        }
+        val path = "users/$uid"
+        return try {
+            db.collection("users").document(uid).delete().await()
+            val ownedSeeds = db.collection("community_seeds")
+                .whereEqualTo("authorUid", uid)
+                .get()
+                .await()
+            ownedSeeds.documents.forEach { doc ->
+                runCatching { doc.reference.delete().await() }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     // =========================================================================
     // 2. LIVE PVP CLOUD MATCHMAKING (/pvp_rooms/{roomId})
     // =========================================================================

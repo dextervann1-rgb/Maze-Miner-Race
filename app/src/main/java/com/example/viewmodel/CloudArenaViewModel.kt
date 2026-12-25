@@ -419,6 +419,16 @@ class CloudArenaViewModel(
         }
     }
 
+    fun deleteCloudAccountData(onResult: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            _isSyncing.value = true
+            _activePvpRoomId.value = null
+            val res = repository.deleteUserCloudData()
+            _isSyncing.value = false
+            onResult(res)
+        }
+    }
+
     private companion object {
         const val TAG = "CloudArenaVM"
         const val STOP_TIMEOUT_MILLIS = 5000L

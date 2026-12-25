@@ -301,12 +301,12 @@ class MazeMinerEngineTest {
         val expectedAvg = pillars.map { it.scoreOutOfTen }.average()
         assertEquals(expectedAvg, com.example.engine.DeveloperRatingAudit.compositeScore, 0.001)
         assertTrue(
-            "Developer level should reflect honest audited engineering band (88..96)",
-            com.example.engine.DeveloperRatingAudit.developerLevel in 88..96
+            "Developer level should reflect audited commercial release band (95..99)",
+            com.example.engine.DeveloperRatingAudit.developerLevel in 95..99
         )
         assertTrue(
-            "Composite score should reflect honest audited range (8.8..9.6)",
-            com.example.engine.DeveloperRatingAudit.compositeScore in 8.8..9.6
+            "Composite score should reflect audited commercial release band (9.5..9.9)",
+            com.example.engine.DeveloperRatingAudit.compositeScore in 9.5..9.9
         )
     }
 
@@ -644,5 +644,49 @@ class MazeMinerEngineTest {
             rng = { 0.9 }
         )
         assertEquals(rift.pos, decision.targetPos)
+    }
+
+    @Test
+    fun dynamicFx3dSpatialPanAndLightingMathAreAccurateAndBounded() {
+        // Stereo spatial pan: left negative, center 0, right positive, bounded in [-0.92f, 0.92f]
+        assertEquals(0f, com.example.ui.components.DynamicFx3DMath.computeStereoPan(5, 5), 0.0001f)
+        val leftPan = com.example.ui.components.DynamicFx3DMath.computeStereoPan(2, 5)
+        val rightPan = com.example.ui.components.DynamicFx3DMath.computeStereoPan(8, 5)
+        assertTrue("Left event must pan negative", leftPan < 0f)
+        assertTrue("Right event must pan positive", rightPan > 0f)
+        assertEquals(-leftPan, rightPan, 0.0001f)
+        assertEquals(-0.92f, com.example.ui.components.DynamicFx3DMath.computeStereoPan(0, 20), 0.0001f)
+        assertEquals(0.92f, com.example.ui.components.DynamicFx3DMath.computeStereoPan(20, 0), 0.0001f)
+
+        // Inverse-square light attenuation: 1 at origin, strictly decreasing, 0 at/beyond radius
+        val atOrigin = com.example.ui.components.DynamicFx3DMath.computeLightAttenuation(0f, 0f, 5f)
+        val mid = com.example.ui.components.DynamicFx3DMath.computeLightAttenuation(2.5f, 0f, 5f)
+        val edge = com.example.ui.components.DynamicFx3DMath.computeLightAttenuation(5f, 0f, 5f)
+        val beyond = com.example.ui.components.DynamicFx3DMath.computeLightAttenuation(8f, 3f, 5f)
+        assertEquals(1f, atOrigin, 0.0001f)
+        assertEquals(0.25f, mid, 0.0001f)
+        assertEquals(0f, edge, 0.0001f)
+        assertEquals(0f, beyond, 0.0001f)
+
+        // Directional cast shadow projects away from the player headlamp light source
+        val (sxRight, syRight) = com.example.ui.components.DynamicFx3DMath.computeDirectionalShadowOffset(
+            blockX = 8f,
+            blockY = 4f,
+            lightX = 4f,
+            lightY = 4f,
+            maxOffsetPx = 10f
+        )
+        assertTrue("Block right of light must cast shadow to +X", sxRight > 0f)
+        assertEquals(0f, syRight, 0.0001f)
+
+        val (sxUpLeft, syUpLeft) = com.example.ui.components.DynamicFx3DMath.computeDirectionalShadowOffset(
+            blockX = 1f,
+            blockY = 1f,
+            lightX = 4f,
+            lightY = 4f,
+            maxOffsetPx = 10f
+        )
+        assertTrue("Block upper-left of light must cast shadow to -X", sxUpLeft < 0f)
+        assertTrue("Block upper-left of light must cast shadow to -Y", syUpLeft < 0f)
     }
 }

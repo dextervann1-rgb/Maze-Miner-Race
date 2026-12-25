@@ -67,4 +67,10 @@ interface GameDao {
 
     @Upsert
     suspend fun upsertProfile(profile: PlayerProfileEntity)
+
+    @Query("DELETE FROM campaign_progress")
+    suspend fun clearCampaignProgress()
+
+    @Query("DELETE FROM ghost_trails")
+    suspend fun clearGhostTrails()
 }

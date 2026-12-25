@@ -21,12 +21,15 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -39,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.cloud.PrivacyPolicyAndTermsDialog
 import com.example.data.CampaignProgressEntity
 import com.example.data.PlayerProfileEntity
 import com.example.data.totalUpgradeLevels
@@ -91,6 +96,9 @@ fun SettingsHubTab(
     onToggleMusic: () -> Unit,
     onToggleHaptics: () -> Unit,
     onToggleDpad: () -> Unit,
+    ultraHdFxEnabled: Boolean = true,
+    onToggleUltraHdFx: () -> Unit = {},
+    onDeleteAccountOrResetData: () -> Unit = {},
     onTestServer: (String) -> Unit,
     onOpenTutorial: () -> Unit
 ) {
@@ -106,6 +114,8 @@ fun SettingsHubTab(
     var serverUrlDraft by remember(profile.verifierServerUrl) {
         mutableStateOf(profile.verifierServerUrl)
     }
+    var showPrivacyDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -292,8 +302,8 @@ fun SettingsHubTab(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        BioFeatureChip("120Hz 2.5D Canvas", EmeraldGem, Modifier.weight(1f))
-                        BioFeatureChip("16-Bit RLE Ghosts", ForgedGold, Modifier.weight(1f))
+                        BioFeatureChip("3D HD Dynamic FX", EmeraldGem, Modifier.weight(1f))
+                        BioFeatureChip("3D Stereo Audio", ForgedGold, Modifier.weight(1f))
                         BioFeatureChip("Zero-Trust Cloud", CrystalCyan, Modifier.weight(1f))
                     }
                 }
@@ -599,7 +609,8 @@ fun SettingsHubTab(
                         )
                     }
 
-                    ToggleRow("Adaptive Biome Soundtrack", profile.musicEnabled, onToggleMusic, "toggle_music")
+                    ToggleRow("3D HD Dynamic FX (Off = 120Hz Perf)", ultraHdFxEnabled, onToggleUltraHdFx, "toggle_3d_hd_fx")
+                    ToggleRow("3D Stereo Biome Soundtrack", profile.musicEnabled, onToggleMusic, "toggle_music")
                     ToggleRow(strings.soundLabel, profile.soundEnabled, onToggleSound, "toggle_sound")
                     ToggleRow(strings.hapticsLabel, profile.hapticsEnabled, onToggleHaptics, "toggle_haptics")
                     ToggleRow(strings.dpadLabel, profile.showDpad, onToggleDpad, "toggle_dpad")
@@ -733,11 +744,56 @@ fun SettingsHubTab(
                     }
                     Text(
                         text = "• Zero third-party advertising SDKs or cross-app tracking.\n" +
-                            "• Campaign progress, Forge gear, and rankings stay on-device in encrypted app storage (SQLite).\n" +
-                            "• Optional purchases are processed securely via Google Play Billing; purchase tokens and SHA-256 replay proofs are transmitted solely for anti-cheat & entitlement verification when a verifier server is configured.",
+                            "• Campaign progress, Forge gear, and rankings stay on-device in private app storage (SQLite) and optionally sync to your Google-authenticated Firebase Cloud Save.\n" +
+                            "• Optional purchases are processed securely via Google Play Billing; you can permanently delete your account, cloud saves, and local data at any time below.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    OutlinedButton(
+                        onClick = { showPrivacyDialog = true },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, CrystalCyan.copy(alpha = 0.5f)),
+                        contentPadding = PaddingValues(vertical = 12.dp, horizontal = 14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_privacy_policy_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Description,
+                            contentDescription = null,
+                            tint = CrystalCyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Privacy Policy & Terms of Service",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = CrystalCyan
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { showDeleteConfirmDialog = true },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.65f)),
+                        contentPadding = PaddingValues(vertical = 12.dp, horizontal = 14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_delete_account_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.DeleteForever,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isGuest) "Reset Local Save Data" else "Delete Account & Cloud Data",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             }
         }
@@ -766,6 +822,61 @@ fun SettingsHubTab(
                 )
             }
         }
+    }
+
+    if (showPrivacyDialog) {
+        PrivacyPolicyAndTermsDialog(onDismiss = { showPrivacyDialog = false })
+    }
+
+    if (showDeleteConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirmDialog = false },
+            containerColor = ObsidianCard,
+            titleContentColor = MaterialTheme.colorScheme.error,
+            textContentColor = TextSecondary,
+            title = {
+                Text(
+                    text = if (isGuest) "Reset All Local Save Data?" else "Permanently Delete Account?",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
+                )
+            },
+            text = {
+                Text(
+                    text = if (isGuest) {
+                        "This permanently clears your local gems, Forge upgrades, 32-level Campaign stars, Ghost trails, and local rankings on this device. This action cannot be undone."
+                    } else {
+                        "This permanently deletes your Firebase Cloud Save profile, your published Community Maze Seeds, your on-device SQLite progress, and your Firebase Auth account. This action cannot be undone."
+                    },
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirmDialog = false
+                        onDeleteAccountOrResetData()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = TextPrimary
+                    ),
+                    modifier = Modifier.testTag("settings_delete_confirm_button")
+                ) {
+                    Text(
+                        text = if (isGuest) "Reset Local Save" else "Delete Permanently",
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDeleteConfirmDialog = false },
+                    modifier = Modifier.testTag("settings_delete_cancel_button")
+                ) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
     }
 }
 

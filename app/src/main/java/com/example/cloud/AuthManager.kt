@@ -77,6 +77,7 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
@@ -221,6 +222,43 @@ fun signOutFromGoogle(
 }
 
 /**
+ * Google Play Account Deletion Compliance:
+ * Deletes the authenticated Firebase Auth account and clears Jetpack CredentialManager state.
+ * If Firebase requires recent re-authentication, surfaces a clear guidance message cleanly.
+ */
+fun deleteFirebaseUserAccount(
+    context: Context,
+    scope: CoroutineScope,
+    onDeleted: () -> Unit,
+    onRequiresRecentLogin: (String) -> Unit,
+    onError: (String) -> Unit
+) {
+    val credentialManager = CredentialManager.create(context)
+    scope.launch {
+        withContext(NonCancellable) {
+            val user = Firebase.auth.currentUser
+            if (user == null) {
+                onDeleted()
+                return@withContext
+            }
+            try {
+                user.delete().await()
+                runCatching { credentialManager.clearCredentialState(ClearCredentialStateRequest()) }
+                GuestModePrefs.setGuestEnabled(context, false)
+                onDeleted()
+            } catch (_: FirebaseAuthRecentLoginRequiredException) {
+                onRequiresRecentLogin(
+                    "For security, sign out and sign back in with Google once, then tap Delete Account to finalize auth deletion. Your cloud & local saves have already been cleared."
+                )
+            } catch (e: Exception) {
+                Log.w("Auth", "Failed to delete Firebase Auth user", e)
+                onError(e.localizedMessage ?: "Could not delete auth account. Please try again.")
+            }
+        }
+    }
+}
+
+/**
  * Root Auth-Gating Sign-In Screen for Maze Miner Race Cloud Edition.
  * Supports full Google Sign-In (for Cloud Saves, Live PvP, Ghosts & Seeds)
  * OR instant offline Guest Mode (local Room SQLite persistence, zero Firestore calls).
@@ -237,6 +275,7 @@ fun AuthScreen(
     var checkingSilent by remember { mutableStateOf(true) }
     var isSigningIn by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var showPrivacyDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         attemptAutoSignIn(
@@ -464,12 +503,104 @@ fun AuthScreen(
                         textAlign = TextAlign.Center
                     )
 
+                    OutlinedButton(
+                        onClick = { showPrivacyDialog = true },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, ObsidianBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("auth_privacy_policy_button")
+                    ) {
+                        Text(
+                            text = "Privacy Policy & Terms of Service",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextSecondary
+                        )
+                    }
+
                     Text(
                         text = "Created by Dexter Lamar Vann • Vann Family Ventures LLC",
                         style = MaterialTheme.typography.labelSmall,
                         color = TextMuted,
                         textAlign = TextAlign.Center
                     )
+                }
+            }
+        }
+
+        if (showPrivacyDialog) {
+            PrivacyPolicyAndTermsDialog(onDismiss = { showPrivacyDialog = false })
+        }
+    }
+}
+
+/**
+ * Commercial Release In-App Privacy Policy & Terms of Service Dialog.
+ * Accessible before sign-in on AuthScreen and anytime inside Settings.
+ */
+@Composable
+fun PrivacyPolicyAndTermsDialog(
+    onDismiss: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianDeep.copy(alpha = 0.88f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = ObsidianCard,
+            border = BorderStroke(1.2.dp, CrystalCyan.copy(alpha = 0.55f)),
+            modifier = Modifier
+                .padding(20.dp)
+                .widthIn(max = 480.dp)
+                .fillMaxWidth()
+                .testTag("privacy_policy_dialog")
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Privacy Policy & Terms",
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    color = ForgedGold
+                )
+                Text(
+                    text = "Maze Miner Race • Vann Family Ventures LLC (Effective 2026)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = CrystalCyan
+                )
+                Text(
+                    text = "1. Zero Ads & No Cross-App Tracking\n" +
+                        "Maze Miner Race contains zero third-party advertising SDKs, zero ad trackers, and never sells personal data.\n\n" +
+                        "2. Local & Cloud Data\n" +
+                        "In Guest Mode, all progression, Forge upgrades, and scores stay strictly on your device in private app storage (SQLite). If you sign in with Google, your display name, user ID, Forge progression, campaign stars, PvP room telemetry, and community maze seeds are stored securely in Firebase Firestore under owner-enforced access rules.\n\n" +
+                        "3. In-App Purchases\n" +
+                        "Optional gem packs and Founder bundles are processed exclusively by Google Play Billing. We do not collect or store credit card or payment instrument details.\n\n" +
+                        "4. Account & Data Deletion Rights\n" +
+                        "You may permanently delete your account, cloud save, and authored community seeds at any time inside Settings -> Delete Account & Cloud Data, or reset local Guest data instantly.\n\n" +
+                        "5. Fair Play & Contact\n" +
+                        "Daily Ranked entries are verified deterministically via replay verification. For support or privacy inquiries, contact Vann Family Ventures LLC via our Google Play Store developer support email.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+                Button(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ForgedGold,
+                        contentColor = ObsidianDeep
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("privacy_policy_close_button")
+                ) {
+                    Text("Close", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold))
                 }
             }
         }

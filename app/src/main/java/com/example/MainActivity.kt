@@ -59,6 +59,7 @@ import com.example.cloud.CommunityMazeSeed
 import com.example.cloud.GuestModePrefs
 import com.example.cloud.PvpRoomStatus
 import com.example.cloud.authStateFlow
+import com.example.cloud.deleteFirebaseUserAccount
 import com.example.cloud.onGoogleSignInClicked
 import com.example.cloud.signOutFromGoogle
 import com.example.engine.CampaignCatalog
@@ -590,6 +591,8 @@ private fun MazeMinerRoot(
                             onTogglePause = viewModel::togglePause,
                             onToggleSound = viewModel::toggleSound,
                             onToggleMusic = viewModel::toggleMusic,
+                            ultraHdFx = uiState.ultraHdFxEnabled,
+                            onToggleUltraHdFx = viewModel::toggleUltraHdFx,
                             onPlayAgain = viewModel::replayCurrentRace,
                             onRaceTheirGhost = viewModel::raceTheirGhost,
                             onNextRace = viewModel::startNextRace,
@@ -642,6 +645,47 @@ private fun MazeMinerRoot(
                     onToggleMusic = viewModel::toggleMusic,
                     onToggleHaptics = viewModel::toggleHaptics,
                     onToggleDpad = viewModel::toggleShowDpad,
+                    ultraHdFxEnabled = uiState.ultraHdFxEnabled,
+                    onToggleUltraHdFx = viewModel::toggleUltraHdFx,
+                    onDeleteAccountOrResetData = {
+                        if (isGuest) {
+                            viewModel.resetLocalProgress {
+                                localAuthToast = "Local save data reset."
+                            }
+                        } else {
+                            cloudViewModel?.leaveActivePvpRoom()
+                            val cvm = cloudViewModel
+                            if (cvm != null) {
+                                cvm.deleteCloudAccountData { cloudResult ->
+                                    viewModel.resetLocalProgress {
+                                        deleteFirebaseUserAccount(
+                                            context = context,
+                                            scope = scope,
+                                            onDeleted = {
+                                                localAuthToast = if (cloudResult.isSuccess) {
+                                                    "Account, cloud saves, and local data permanently deleted."
+                                                } else {
+                                                    "Local save and account deleted."
+                                                }
+                                            },
+                                            onRequiresRecentLogin = { msg -> localAuthToast = msg },
+                                            onError = { msg -> localAuthToast = msg }
+                                        )
+                                    }
+                                }
+                            } else {
+                                viewModel.resetLocalProgress {
+                                    deleteFirebaseUserAccount(
+                                        context = context,
+                                        scope = scope,
+                                        onDeleted = { localAuthToast = "Account and local data permanently deleted." },
+                                        onRequiresRecentLogin = { msg -> localAuthToast = msg },
+                                        onError = { msg -> localAuthToast = msg }
+                                    )
+                                }
+                            }
+                        }
+                    },
                     onTestServer = viewModel::checkRemoteServerHealth,
                     onOpenTutorial = { viewModel.setTutorialVisible(true) },
                     isGuest = isGuest,

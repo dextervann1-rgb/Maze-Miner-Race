@@ -68,6 +68,8 @@ import com.example.engine.VerifyResult
 import com.example.i18n.AppLanguage
 import com.example.i18n.AppStrings
 import com.example.i18n.LocalizedStrings
+import com.example.ui.components.DynamicFx3DMath
+import com.example.ui.components.GraphicsQualityPrefs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -225,7 +227,9 @@ data class LiveRaceState(
     val rivalTargetPos: GridPos? = null,
     val rivalTrail: List<GridPos> = listOf(GridPos(START_X, START_Y)),
     val lanternLevel: Int = 0,
-    val wasCloseLoss: Boolean = false
+    val wasCloseLoss: Boolean = false,
+    val bossPulseTarget: GridPos? = null,
+    val bossPulseTicksLeft: Int = 0
 ) {
     val remainingPlayerCheckpoints: List<GridPos>
         get() = checkpoints.filter { it.key !in playerCheckpointsCleared }
@@ -273,6 +277,7 @@ data class GameUiState(
     val remoteServerStatus: String? = null,
     val showTutorialModal: Boolean = false,
     val showLanguageSheet: Boolean = false,
+    val ultraHdFxEnabled: Boolean = true,
     val toastMessage: String? = null
 )
 
@@ -354,6 +359,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         billingManager.startConnection()
+        _uiState.update {
+            it.copy(ultraHdFxEnabled = GraphicsQualityPrefs.isUltraHdEnabled(application))
+        }
         viewModelScope.launch {
             val loaded = repository.ensureProfileInitialized()
             fx.soundEnabled = loaded.soundEnabled
@@ -1403,9 +1411,72 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        // Act Boss Telegraphed 3D Seismic Shockwave Pulse (Levels 5, 10, 15, 20, 26, 32)
+        var nextBossTarget = lr.bossPulseTarget
+        var nextBossTicks = lr.bossPulseTicksLeft
+        var nextScore = lr.score
+        var nextUltraCharge = lr.ultraCharge
+        var bossAdjustedTimer = nextTimer
+        val isBossStage = lr.isPractice && lr.campaignLevelId?.let { CampaignCatalog.byId(it)?.isBossStage == true } == true
+        if (isBossStage) {
+            if (nextBossTarget != null && nextBossTicks > 0) {
+                nextBossTicks -= 1
+                if (nextBossTicks == 0) {
+                    val impact = nextBossTarget
+                    val distFromImpact = abs(lr.playerPos.x - impact.x) + abs(lr.playerPos.y - impact.y)
+                    val pan = DynamicFx3DMath.computeStereoPan(impact.x, lr.playerPos.x)
+                    when {
+                        distFromImpact > 1 -> {
+                            nextScore += 75
+                            nextUltraCharge = (nextUltraCharge + 10).coerceAtMost(100)
+                            eventPopups.add(nextPopup(lr.playerPos.x, lr.playerPos.y, "💨 PULSE DODGED! +75", isPositive = true))
+                            fx.playChainFlowSurge(4)
+                        }
+                        lr.activePower == PowerupType.SHIELD || profile.value.shieldLevel >= 2 -> {
+                            nextScore += 50
+                            nextUltraCharge = (nextUltraCharge + 15).coerceAtMost(100)
+                            eventPopups.add(nextPopup(lr.playerPos.x, lr.playerPos.y, "🛡️ DEFLECTED! +50", isPositive = true))
+                            fx.playPrecisionCrit(2, pan = pan)
+                        }
+                        else -> {
+                            bossAdjustedTimer = max(1, bossAdjustedTimer - 2)
+                            fx.playExplosion(pan = pan)
+                            eventPopups.add(nextPopup(impact.x, impact.y, "💥 BOSS PULSE -2s!", isPositive = false))
+                            if (impact != lr.playerPos && impact != lr.finishPos &&
+                                lr.checkpoints.none { it == impact } &&
+                                !nextBlocks.containsKey(impact.key)
+                            ) {
+                                val mutableBlocks = nextBlocks.toMutableMap()
+                                mutableBlocks[impact.key] = BlockState(
+                                    kind = BlockKind.DIRT,
+                                    hp = 1,
+                                    max = 1,
+                                    special = null
+                                )
+                                nextBlocks = mutableBlocks
+                            }
+                        }
+                    }
+                    nextBossTarget = null
+                }
+            } else if (nextTick > 0 && nextTick % 14 == 0) {
+                val tx = (lr.playerPos.x + lr.facingDir.x).coerceIn(1, lr.boardSize - 2)
+                val ty = (lr.playerPos.y + lr.facingDir.y).coerceIn(1, lr.boardSize - 2)
+                val targetPos = GridPos(tx, ty)
+                nextBossTarget = targetPos
+                nextBossTicks = 3
+                val pan = DynamicFx3DMath.computeStereoPan(tx, lr.playerPos.x)
+                fx.playBossSeismicWarning(pan = pan)
+                eventPopups.add(nextPopup(tx, ty, "⚠️ BOSS PULSE (3s)!", isPositive = false))
+                showToast("⚠️ BOSS SEISMIC PULSE incoming! Step clear in 3s to dodge for +75 & +10% ULTRA!")
+            }
+        }
+
         val updated = lr.copy(
             tickCount = nextTick,
-            timer = nextTimer,
+            timer = bossAdjustedTimer,
+            score = nextScore,
+            ultraCharge = nextUltraCharge,
             stamina = nextStamina,
             activePower = nextPower,
             currentVision = nextVision,
@@ -1417,6 +1488,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             overdriveActive = nextOverdrive,
             blocks = nextBlocks,
             activeGoldenRift = nextRift,
+            bossPulseTarget = nextBossTarget,
+            bossPulseTicksLeft = nextBossTicks,
             popups = if (eventPopups.isEmpty()) lr.popups else (lr.popups + eventPopups).takeLast(10)
         )
         syncSoundtrackContext(updated, pausedOverride = false)
@@ -1825,7 +1898,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         updatedBlocks.remove(nk)
                     }
                 }
-                fx.playExplosion()
+                val rivalBlastPan = DynamicFx3DMath.computeStereoPan(decision.target.x, lr.playerPos.x)
+                fx.playExplosion(pan = rivalBlastPan)
                 hitPulseSeq++
                 val pop = nextPopup(decision.target.x, decision.target.y, "💥 ${personality.wireName} TNT!", isPositive = false)
                 _uiState.update {
@@ -1851,7 +1925,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val nextStep = when (decision) {
                     is RivalDecision.MoveStep -> decision.to
                     is RivalDecision.BurstStep -> decision.to
-                    else -> return
                 }
                 if (lr.blocks.containsKey(nextStep.key)) return
                 val nextRivalTrail = when (decision) {
@@ -2720,15 +2793,26 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
-            if (!specialFxPlayed && !landedPrecisionCrit) fx.playBlockBreak(block.kind, nextCombo)
+            val hitPan = DynamicFx3DMath.computeStereoPan(target.x, lr.playerPos.x)
+            // Kinetic Chain Flow: chaining 3+ rapid breaks refunds +5 stamina momentum & harmonic chime!
+            if (lr.isPractice && nextCombo >= 3) {
+                nextStamina = min(100.0, nextStamina + 5.0)
+                if (nextCombo == 3 || nextCombo == 5 || nextCombo == 8) {
+                    fx.playChainFlowSurge(nextCombo)
+                    newPopups.add(nextPopup(target.x, target.y, "⚡ FLOW ×$nextCombo +5⚡", isPositive = true))
+                }
+            }
+            if (!specialFxPlayed && !landedPrecisionCrit) fx.playBlockBreak(block.kind, nextCombo, pan = hitPan)
         } else {
             nextBlocks[key] = block.copy(hp = remainingHp)
-            if (!landedPrecisionCrit) fx.playMineHit(block.kind, nextCombo, remainingHp, block.max)
+            val hitPan = DynamicFx3DMath.computeStereoPan(target.x, lr.playerPos.x)
+            if (!landedPrecisionCrit) fx.playMineHit(block.kind, nextCombo, remainingHp, block.max, pan = hitPan)
         }
 
         // Precision Crit feedback, dedicated harmonic chime & Fever surge
         if (landedPrecisionCrit) {
-            fx.playPrecisionCrit(nextCritStreak)
+            val critPan = DynamicFx3DMath.computeStereoPan(target.x, lr.playerPos.x)
+            fx.playPrecisionCrit(nextCritStreak, pan = critPan)
             if (lr.isPractice && nextFeverSec == 0) {
                 nextFeverCharge = (nextFeverCharge + 14).coerceAtMost(100)
             }
@@ -3267,6 +3351,30 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleShowDpad() {
         viewModelScope.launch {
             repository.updateProfile { it.copy(showDpad = !it.showDpad) }
+        }
+    }
+
+    fun toggleUltraHdFx() {
+        val next = !_uiState.value.ultraHdFxEnabled
+        GraphicsQualityPrefs.setUltraHdEnabled(getApplication(), next)
+        _uiState.update { it.copy(ultraHdFxEnabled = next) }
+        showToast(if (next) "✨ 3D HD Dynamic FX Enabled" else "⚡ Performance 120Hz Mode Enabled")
+    }
+
+    fun resetLocalProgress(onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            stopRaceLoops()
+            fx.stopSoundtrack()
+            repository.resetAllLocalData()
+            _uiState.update {
+                it.copy(
+                    screen = AppScreen.LAUNCH,
+                    liveRace = null,
+                    lastVerifiedReceipt = null
+                )
+            }
+            showToast("🧹 Local save data reset cleanly.")
+            onDone()
         }
     }
 

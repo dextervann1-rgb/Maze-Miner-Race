@@ -167,7 +167,7 @@ fun LaunchScreen(
                 val sx = ((i * 67 + 13) % 100) / 100f
                 val sy = ((i * 37 + 11) % 100) / 100f
                 val t = (emberPhase * (0.55f + (i % 3) * 0.25f) + sy) % 1f
-                val px = (sx + sin((t * 3.0 * PI + i).toDouble()).toFloat() * 0.03f) * size.width
+                val px = (sx + sin(t * 3.0 * PI + i).toFloat() * 0.03f) * size.width
                 val py = (1f - t) * size.height
                 val alpha = (sin(t * PI).toFloat().coerceIn(0f, 1f)) * 0.65f
                 val col = if (i % 3 == 0) CrystalCyan else ForgedGold

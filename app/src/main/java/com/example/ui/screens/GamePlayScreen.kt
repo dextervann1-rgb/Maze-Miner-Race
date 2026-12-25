@@ -111,6 +111,8 @@ fun GamePlayScreen(
     profile: PlayerProfileEntity,
     strings: LocalizedStrings,
     clearedLevelIds: Set<Int> = emptySet(),
+    ultraHdFx: Boolean = true,
+    onToggleUltraHdFx: () -> Unit = {},
     onCellTapped: (Int, Int) -> Unit,
     onMove: (Int, Int) -> Unit,
     onMineTarget: () -> Unit,
@@ -158,6 +160,7 @@ fun GamePlayScreen(
         MazeCanvas(
             race = race,
             founderAura = profile.founderPackOwned,
+            ultraHdFx = ultraHdFx,
             onCellTapped = onCellTapped,
             onSwipeDirection = onMove,
             onToggleFullMap = onToggleFullMap,
@@ -606,6 +609,27 @@ fun GamePlayScreen(
                 }
             }
 
+            // Live Act Boss Telegraphed Seismic Shockwave Banner
+            if (race.bossPulseTarget != null && race.bossPulseTicksLeft > 0 && race.status == RaceStatus.PLAYING) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = RivalCrimson.copy(alpha = 0.90f),
+                    border = BorderStroke(1.2.dp, ForgedGold),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("hud_boss_pulse_warning")
+                ) {
+                    Text(
+                        text = "⚠️ BOSS SEISMIC PULSE IN ${race.bossPulseTicksLeft}s — STEP CLEAR TO DODGE (+75 & +10% ULTRA)",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
             // Row 4: Live Head-to-Head Multi-Leg Circuit Progress Track with Relay Beacon Milestones
             val totalSpan = race.totalCircuitSpan.coerceAtLeast(1).toFloat()
             val playerProgress = (1f - (distToFinish / totalSpan)).coerceIn(0f, 1f)
@@ -1023,6 +1047,23 @@ fun GamePlayScreen(
                                     if (CampaignCatalog.byId(id + 1) != null) "NEXT RACE (Lv.${id + 1})" else "NEXT RACE"
                                 } ?: "NEXT RACE",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold)
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onToggleUltraHdFx,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(
+                                1.2.dp,
+                                if (ultraHdFx) ForgedGold.copy(alpha = 0.75f) else ObsidianBorder
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("pause_toggle_3d_hd_fx_button")
+                        ) {
+                            Text(
+                                text = if (ultraHdFx) "✨ 3D HD Dynamic FX: ON" else "⚡ Mode: Performance 120Hz",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = if (ultraHdFx) ForgedGold else TextSecondary
                             )
                         }
                         OutlinedButton(
