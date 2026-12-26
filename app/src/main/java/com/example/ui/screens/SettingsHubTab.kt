@@ -98,6 +98,8 @@ fun SettingsHubTab(
     onToggleDpad: () -> Unit,
     ultraHdFxEnabled: Boolean = true,
     onToggleUltraHdFx: () -> Unit = {},
+    highContrastMode: Boolean = false,
+    onToggleHighContrast: () -> Unit = {},
     onDeleteAccountOrResetData: () -> Unit = {},
     onTestServer: (String) -> Unit,
     onOpenTutorial: () -> Unit
@@ -610,6 +612,7 @@ fun SettingsHubTab(
                     }
 
                     ToggleRow("3D HD Dynamic FX (Off = 120Hz Perf)", ultraHdFxEnabled, onToggleUltraHdFx, "toggle_3d_hd_fx")
+                    ToggleRow("Colorblind / High-Contrast Symbols", highContrastMode, onToggleHighContrast, "toggle_high_contrast")
                     ToggleRow("3D Stereo Biome Soundtrack", profile.musicEnabled, onToggleMusic, "toggle_music")
                     ToggleRow(strings.soundLabel, profile.soundEnabled, onToggleSound, "toggle_sound")
                     ToggleRow(strings.hapticsLabel, profile.hapticsEnabled, onToggleHaptics, "toggle_haptics")

@@ -66,6 +66,7 @@ import com.example.engine.Difficulty
 import com.example.engine.MazeGenerator
 import com.example.engine.MinerAbility
 import com.example.engine.RivalPersonality
+import com.example.engine.TacticalRelic
 import com.example.i18n.AppStrings
 import com.example.i18n.LocalizedStrings
 import com.example.ui.theme.CrystalCyan
@@ -87,6 +88,8 @@ fun RaceHubTab(
     selectedRival: RivalPersonality,
     selectedArchetype: BoardArchetype,
     selectedBiomeOverride: Biome?,
+    selectedRelic: TacticalRelic = TacticalRelic.NONE,
+    totalWins: Int = 0,
     campaignProgress: List<CampaignProgressEntity>,
     onSeedChange: (String) -> Unit,
     onTodaySeed: () -> Unit,
@@ -94,6 +97,7 @@ fun RaceHubTab(
     onSelectRival: (RivalPersonality) -> Unit,
     onSelectArchetype: (BoardArchetype) -> Unit,
     onSelectBiomeOverride: (Biome?) -> Unit,
+    onSelectRelic: (TacticalRelic) -> Unit = {},
     onQuickPlayBoard: (BoardArchetype) -> Unit,
     onPlayRanked: () -> Unit,
     onPlayPractice: () -> Unit,
@@ -275,6 +279,142 @@ fun RaceHubTab(
                                             contentDescription = "Play ${arch.label}",
                                             tint = ForgedGold,
                                             modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Tactical Relic Loadout Card (Skill-Unlocked Buildcrafting for Expedition/Quick-Play/Abyssal)
+        item {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = ObsidianCard,
+                border = BorderStroke(1.2.dp, ForgedGold.copy(alpha = 0.52f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("race_hub_relic_loadout_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                Icons.Filled.Bolt,
+                                contentDescription = null,
+                                tint = ForgedGold,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "Tactical Relic Loadout",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = ForgedGold
+                                )
+                                Text(
+                                    text = "Risk/reward buildcrafting • Disabled in Daily Ranked",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextMuted
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = EmeraldGem.copy(alpha = 0.16f)
+                        ) {
+                            Text(
+                                text = selectedRelic.badge,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = EmeraldGem,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(TacticalRelic.entries) { relic ->
+                            val unlocked = relic.isUnlocked(totalWins)
+                            val equipped = relic == selectedRelic && unlocked
+                            Surface(
+                                onClick = { onSelectRelic(relic) },
+                                shape = RoundedCornerShape(14.dp),
+                                color = when {
+                                    equipped -> ForgedGold.copy(alpha = 0.18f)
+                                    unlocked -> ObsidianDeep
+                                    else -> ObsidianDeep.copy(alpha = 0.55f)
+                                },
+                                border = BorderStroke(
+                                    if (equipped) 1.6.dp else 1.dp,
+                                    when {
+                                        equipped -> ForgedGold
+                                        unlocked -> CrystalCyan.copy(alpha = 0.42f)
+                                        else -> ObsidianBorder
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .width(178.dp)
+                                    .testTag("relic_card_${relic.id}")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = relic.badge,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                                            color = if (equipped) ForgedGold else if (unlocked) CrystalCyan else TextMuted,
+                                            maxLines = 1
+                                        )
+                                        Icon(
+                                            imageVector = if (!unlocked) Icons.Filled.Lock else if (equipped) Icons.Filled.CheckCircle else Icons.Filled.Bolt,
+                                            contentDescription = null,
+                                            tint = if (equipped) EmeraldGem else if (unlocked) ForgedGold else TextMuted,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = relic.title,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = if (unlocked) TextPrimary else TextMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (unlocked) relic.perkSummary else "Unlock at ${relic.unlockWins} Wins ($totalWins/${relic.unlockWins})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (unlocked) EmeraldGem else TextMuted,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (unlocked && relic != TacticalRelic.NONE) {
+                                        Text(
+                                            text = "⚠️ ${relic.tradeoffSummary}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = RivalCrimson.copy(alpha = 0.9f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }

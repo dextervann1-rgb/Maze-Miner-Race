@@ -497,6 +497,79 @@ object DynamicFx3DRenderer {
         }
     }
 
+    /**
+     * Crisp radial chromatic impact vignette on ULTRA Plasma Beam & Chain TNT detonations.
+     */
+    fun DrawScope.draw3DChromaticImpactFlash(
+        intensity: Float,
+        accent: Color
+    ) {
+        if (intensity <= 0.03f) return
+        val clamped = intensity.coerceIn(0f, 1f)
+        val cx = size.width * 0.5f
+        val cy = size.height * 0.5f
+        val r = kotlin.math.max(size.width, size.height) * 0.72f
+        drawRect(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.55f to Color.Transparent,
+                    0.85f to accent.copy(alpha = 0.24f * clamped),
+                    1.0f to Color.White.copy(alpha = 0.34f * clamped)
+                ),
+                center = Offset(cx, cy),
+                radius = r
+            ),
+            size = size
+        )
+    }
+
+    /**
+     * High-Contrast / Colorblind Geometric Accessibility Overlay (zero per-frame allocations).
+     * Draws distinct shape-coded outlines for Player (double circle), Rival (bold diamond),
+     * and Target Objective (crosshair square) so all entities remain unmistakable at 120Hz.
+     */
+    fun DrawScope.drawHighContrastEntityMarkers(
+        playerCenter: Offset,
+        rivalCenter: Offset,
+        objectiveCenter: Offset,
+        cellSize: Float,
+        scratchPath: Path
+    ) {
+        val strokePx = (cellSize * 0.075f).coerceAtLeast(2.6f)
+        // Player: Bold high-contrast white/gold double ring
+        drawCircle(
+            color = Color.White,
+            radius = cellSize * 0.46f,
+            center = playerCenter,
+            style = Stroke(width = strokePx)
+        )
+        // Rival: Distinct bold diamond outline (shape-differentiated from player circle)
+        val dr = cellSize * 0.48f
+        scratchPath.reset()
+        scratchPath.moveTo(rivalCenter.x, rivalCenter.y - dr)
+        scratchPath.lineTo(rivalCenter.x + dr, rivalCenter.y)
+        scratchPath.lineTo(rivalCenter.x, rivalCenter.y + dr)
+        scratchPath.lineTo(rivalCenter.x - dr, rivalCenter.y)
+        scratchPath.close()
+        drawPath(
+            path = scratchPath,
+            color = Color(0xFFFFE600),
+            style = Stroke(width = strokePx)
+        )
+        // Objective: High-contrast square target bracket if on screen
+        if (objectiveCenter.x in -cellSize..(size.width + cellSize) &&
+            objectiveCenter.y in -cellSize..(size.height + cellSize)
+        ) {
+            val half = cellSize * 0.44f
+            drawRect(
+                color = Color.White,
+                topLeft = Offset(objectiveCenter.x - half, objectiveCenter.y - half),
+                size = Size(half * 2f, half * 2f),
+                style = Stroke(width = strokePx)
+            )
+        }
+    }
+
     fun biomeAccentColor(biome: Biome): Color = when (biome) {
         Biome.DESERT -> ForgedGold
         Biome.ICE -> CrystalCyan

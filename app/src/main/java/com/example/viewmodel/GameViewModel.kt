@@ -57,10 +57,12 @@ import com.example.engine.START_Y
 import com.example.engine.ChallengeKind
 import com.example.engine.GoldenRiftEvent
 import com.example.engine.OverclockChain
+import com.example.engine.PhaseUpPrefs
 import com.example.engine.RivalDecision
 import com.example.engine.RunChallenge
 import com.example.engine.ScoreBreakdown
 import com.example.engine.TacticalAiEngine
+import com.example.engine.TacticalRelic
 import com.example.engine.UltraBeamFx
 import com.example.engine.UltraChallengeFactory
 import com.example.engine.UpgradeType
@@ -229,7 +231,9 @@ data class LiveRaceState(
     val lanternLevel: Int = 0,
     val wasCloseLoss: Boolean = false,
     val bossPulseTarget: GridPos? = null,
-    val bossPulseTicksLeft: Int = 0
+    val bossPulseTicksLeft: Int = 0,
+    val activeRelic: TacticalRelic = TacticalRelic.NONE,
+    val relicFracturesTriggered: Int = 0
 ) {
     val remainingPlayerCheckpoints: List<GridPos>
         get() = checkpoints.filter { it.key !in playerCheckpointsCleared }
@@ -278,6 +282,8 @@ data class GameUiState(
     val showTutorialModal: Boolean = false,
     val showLanguageSheet: Boolean = false,
     val ultraHdFxEnabled: Boolean = true,
+    val highContrastMode: Boolean = false,
+    val selectedRelic: TacticalRelic = TacticalRelic.NONE,
     val toastMessage: String? = null
 )
 
@@ -360,7 +366,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     init {
         billingManager.startConnection()
         _uiState.update {
-            it.copy(ultraHdFxEnabled = GraphicsQualityPrefs.isUltraHdEnabled(application))
+            it.copy(
+                ultraHdFxEnabled = GraphicsQualityPrefs.isUltraHdEnabled(application),
+                highContrastMode = PhaseUpPrefs.isHighContrastEnabled(application),
+                selectedRelic = PhaseUpPrefs.getEquippedRelic(application)
+            )
         }
         viewModelScope.launch {
             val loaded = repository.ensureProfileInitialized()
@@ -991,6 +1001,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             overclockTier = effectiveOcTier
         )
 
+        val activeRelic = if (isPractice && pvpRoomId == null && _uiState.value.selectedRelic.isUnlocked(prof.totalWins)) {
+            _uiState.value.selectedRelic
+        } else {
+            TacticalRelic.NONE
+        }
+        val baseUltraStart = if (isPractice && (campaignLevel == null || campaignLevel.id >= 4)) 20 else 0
+        val effectiveUltraStart = max(baseUltraStart, activeRelic.startUltraCharge)
+
         val live = LiveRaceState(
             seed = seed,
             difficulty = difficulty,
@@ -1014,8 +1032,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             explored = initialExplored,
             hintPath = openingSightline,
             timer = startTimer,
+            stamina = activeRelic.maxStaminaCap,
             activePower = if (startShield) PowerupType.SHIELD else null,
             powerUntilTick = if (startShield) 15 else -1,
+            hasKey = activeRelic.startWithKey,
             sonarCharges = startingSonar,
             baseVision = baseVision,
             currentVision = baseVision,
@@ -1032,13 +1052,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             abyssalGemMultiplier = abyssalGemMultiplier,
             liveBalance = activeLiveBalance,
             runChallenges = runChallenges,
-            ultraCharge = if (isPractice && (campaignLevel == null || campaignLevel.id >= 4)) 20 else 0,
+            ultraCharge = effectiveUltraStart,
             isOverclocked = effectiveOcTier > 0,
             overclockTier = effectiveOcTier,
             rivalIntentLabel = if (generated.checkpoints.isNotEmpty()) "BEACON RUSH" else "PORTAL DASH",
             rivalTargetPos = generated.checkpoints.firstOrNull() ?: finishPos,
             rivalTrail = listOf(GridPos(START_X, START_Y)),
-            lanternLevel = if (isPractice) prof.lanternLevel else 0
+            lanternLevel = if (isPractice) prof.lanternLevel else 0,
+            activeRelic = activeRelic
         )
 
         _uiState.update {
@@ -1105,11 +1126,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             campaignLevel != null -> "Lv.${campaignLevel.id} ${campaignLevel.title} • ${campaignLevel.archetype.label}$beaconHint"
             else -> "${biome.wireName} • ${AppStrings.biomeDesc(currentStrings(), biome)}$beaconHint"
         }
-        val effectiveAiScalar = if (campaignLevel?.isBossStage == true && effectiveOcTier == 0) {
+        val baseAiScalar = if (campaignLevel?.isBossStage == true && effectiveOcTier == 0) {
             max(abyssalAiScalar, 1.12f)
         } else {
             abyssalAiScalar
         }
+        val effectiveAiScalar = baseAiScalar * activeRelic.rivalSpeedMultiplier
         showToast(banner)
         startRaceLoops(rival, aiScalar = effectiveAiScalar)
     }
@@ -2246,11 +2268,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (lr.isPractice && curKey in lr.lavaPuddles) {
             val shieldProtects = lr.activePower == PowerupType.SHIELD || profile.value.shieldLevel >= 2
             if (!shieldProtects) {
-                nextTimer = max(1, nextTimer - 2)
+                val lavaPenalty = 2 * lr.activeRelic.hazardPenaltyMultiplier
+                nextTimer = max(1, nextTimer - lavaPenalty)
                 fx.playHazard()
                 movedSoundPlayed = true
-                newPopups.add(nextPopup(px, py, "🌋 -2s", isPositive = false))
-                showToast("🌋 Lava Puddle! -2s (Forge Shield Lv.2+ resists)")
+                newPopups.add(nextPopup(px, py, "🌋 -${lavaPenalty}s", isPositive = false))
+                showToast("🌋 Lava Puddle! -${lavaPenalty}s (Forge Shield Lv.2+ resists)")
             } else if (profile.value.shieldLevel >= 3) {
                 shieldAbsorbedSurge = true
                 newPopups.add(nextPopup(px, py, "🛡️ SURGE ABSORB!", isPositive = true))
@@ -2619,6 +2642,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (landedPrecisionCrit) {
             dmg += 1
         }
+        if (lr.isPractice && lr.activeRelic.pickaxeDamageBonus > 0) {
+            dmg += lr.activeRelic.pickaxeDamageBonus
+        }
 
         val remainingHp = block.hp - dmg
         val nextCombo = lr.combo + 1
@@ -2648,13 +2674,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         var didExplode = false
         var maxChainDepth = 0
 
+        var nextRelicFractures = lr.relicFracturesTriggered
         if (remainingHp <= 0) {
             nextBlocks.remove(key)
             nextBroken++
             nextQuestBreak++
             val breakPts = 20 * feverScoreMult
             nextScore += breakPts
-            nextStamina = min(100.0, nextStamina + 4.0)
+            nextStamina = min(lr.activeRelic.maxStaminaCap, nextStamina + 4.0)
             newPopups.add(
                 nextPopup(
                     target.x,
@@ -2663,6 +2690,27 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     isPositive = true
                 )
             )
+
+            // Tactical Relic: Seismic Resonator cracks 1 adjacent destructible non-locked wall automatically!
+            if (lr.isPractice && lr.activeRelic.fracturesAdjacentSoftWall && block.special != BlockSpecial.EXPLOSIVE) {
+                val fracDirs = arrayOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)
+                for ((fdx, fdy) in fracDirs) {
+                    val fk = "${target.x + fdx},${target.y + fdy}"
+                    val adj = nextBlocks[fk]
+                    if (adj != null && adj.special != BlockSpecial.LOCKED && adj.hp <= 2) {
+                        if (adj.hp <= 1) {
+                            nextBlocks.remove(fk)
+                            nextBroken++
+                            nextQuestBreak++
+                        } else {
+                            nextBlocks[fk] = adj.copy(hp = adj.hp - 1)
+                        }
+                        nextRelicFractures++
+                        newPopups.add(nextPopup(target.x + fdx, target.y + fdy, "💥 FRACTURE", isPositive = true))
+                        break
+                    }
+                }
+            }
 
             var specialFxPlayed = false
             // Seismic Shockwave Ability: every 5th broken block blasts all 4 adjacent walls!
@@ -2899,7 +2947,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val brokenDelta = (nextBroken - lr.brokenCount).coerceAtLeast(0)
         val carvedShortcutNow = nextShortcutsCarved > lr.shortcutsCarved
         if (lr.ultraMechanicsEnabled) {
-            val siphon = if (MinerAbility.PLASMA_SIPHON in lr.unlockedAbilities) 1.3 else 1.0
+            val baseSiphon = if (MinerAbility.PLASMA_SIPHON in lr.unlockedAbilities) 1.3 else 1.0
+            val siphon = baseSiphon * lr.activeRelic.ultraChargeMultiplier.toDouble()
             if (landedPrecisionCrit) nextUltraCharge = (nextUltraCharge + ceil(22 * siphon).toInt()).coerceAtMost(100)
             if (carvedShortcutNow) nextUltraCharge = (nextUltraCharge + ceil(25 * siphon).toInt()).coerceAtMost(100)
             if (didExplode) nextUltraCharge = (nextUltraCharge + ceil(18 * siphon).toInt()).coerceAtMost(100)
@@ -2973,6 +3022,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             runChallenges = nextChallenges,
             challengeGemsEarned = nextChallengeGems,
             ultraCharge = nextUltraCharge,
+            relicFracturesTriggered = nextRelicFractures,
             popups = (lr.popups + newPopups).takeLast(10)
         )
         syncSoundtrackContext(updatedRace, pausedOverride = false)
@@ -3000,7 +3050,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val finalTicks = race.tickCount.coerceIn(10, 1000)
         val clearTimeMs = (System.currentTimeMillis() - raceStartElapsedMs).coerceAtLeast(8_000L)
         val bonus = ReplaySimulator.timeBonus(finalTicks)
-        val totalScore = race.score + bonus
+        val rawTotalScore = race.score + bonus
+        val totalScore = if (race.isPractice && race.activeRelic.scoreMultiplier > 1.0f) {
+            ceil(rawTotalScore * race.activeRelic.scoreMultiplier.toDouble()).toInt()
+        } else {
+            rawTotalScore
+        }
         val nextAbyssalCumulative = if (race.abyssalFloor != null) race.abyssalCumulativeScore + totalScore else race.abyssalCumulativeScore
         val actionsCopy = recordedActions.toList()
         val tickInputsCopy = if (recordedTickInputs.isNotEmpty()) recordedTickInputs.toList() else Replay16BitCodec.fromTrail(race.myTrail)
@@ -3017,14 +3072,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         val prof = profile.value
 
-        // Harvester + Founder (+15%) + Win Streak (+10%/win up to +50%) + Abyssal/Overclock Multiplier + Challenge Bounties!
+        // Harvester + Founder (+15%) + Win Streak (+10%/win up to +50%) + Abyssal/Overclock + Tactical Relic + Challenge Bounties!
         val baseWalletGems = 12 + (race.gemsCollected * 2) + (race.brokenCount / 2)
         val harvesterMult = 1.0 + (prof.harvesterLevel * 0.20)
         val founderMult = if (prof.founderPackOwned) 1.15 else 1.0
         val streakMult = 1.0 + (prof.streak.coerceAtMost(5) * 0.10)
         val modeMult = if (race.abyssalFloor != null || race.isOverclocked) race.abyssalGemMultiplier.toDouble() else 1.0
+        val relicGemMult = if (race.isPractice) 1.0 + race.activeRelic.gemMultiplierBonus.toDouble() else 1.0
         val gauntletBonus = if (race.isGauntlet && !prof.gauntletCompleted) 50 else 0
-        val walletGemsEarned = ceil(baseWalletGems * harvesterMult * founderMult * streakMult * modeMult).toInt() +
+        val walletGemsEarned = ceil(baseWalletGems * harvesterMult * founderMult * streakMult * modeMult * relicGemMult).toInt() +
             gauntletBonus +
             race.challengeGemsEarned
 
@@ -3359,6 +3415,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         GraphicsQualityPrefs.setUltraHdEnabled(getApplication(), next)
         _uiState.update { it.copy(ultraHdFxEnabled = next) }
         showToast(if (next) "✨ 3D HD Dynamic FX Enabled" else "⚡ Performance 120Hz Mode Enabled")
+    }
+
+    fun toggleHighContrastMode() {
+        val next = !_uiState.value.highContrastMode
+        PhaseUpPrefs.setHighContrastEnabled(getApplication(), next)
+        _uiState.update { it.copy(highContrastMode = next) }
+        showToast(if (next) "👁️ High-Contrast Symbols Enabled" else "Standard Visual Palette Enabled")
+    }
+
+    fun selectRelic(relic: TacticalRelic) {
+        val wins = profile.value.totalWins
+        if (!relic.isUnlocked(wins)) {
+            showToast("🔒 Win ${relic.unlockWins} races to unlock ${relic.title} ($wins/${relic.unlockWins})")
+            return
+        }
+        PhaseUpPrefs.setEquippedRelic(getApplication(), relic)
+        _uiState.update { it.copy(selectedRelic = relic) }
+        showToast("⚡ Equipped ${relic.title} (${relic.badge})")
     }
 
     fun resetLocalProgress(onDone: () -> Unit = {}) {

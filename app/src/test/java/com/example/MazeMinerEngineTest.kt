@@ -689,4 +689,81 @@ class MazeMinerEngineTest {
         assertTrue("Block upper-left of light must cast shadow to -X", sxUpLeft < 0f)
         assertTrue("Block upper-left of light must cast shadow to -Y", syUpLeft < 0f)
     }
+
+    @Test
+    fun tacticalRelicsUnlockProgressivelyAndRoundTripCleanly() {
+        val relics = com.example.engine.TacticalRelic.entries
+        assertEquals(6, relics.size)
+        assertTrue(com.example.engine.TacticalRelic.NONE.isUnlocked(0))
+        assertFalse(com.example.engine.TacticalRelic.GLASS_CANNON_DRILL.isUnlocked(0))
+        assertTrue(com.example.engine.TacticalRelic.GLASS_CANNON_DRILL.isUnlocked(15))
+        relics.forEach { relic ->
+            assertEquals(relic, com.example.engine.TacticalRelic.fromId(relic.id))
+            assertTrue(relic.title.isNotBlank())
+            assertTrue(relic.perkSummary.isNotBlank())
+        }
+        assertEquals(com.example.engine.TacticalRelic.NONE, com.example.engine.TacticalRelic.fromId("unknown_id"))
+        // Risk/reward check: every non-NONE relic grants a positive perk AND carries a real tradeoff
+        assertTrue(com.example.engine.TacticalRelic.GLASS_CANNON_DRILL.pickaxeDamageBonus >= 1)
+        assertTrue(com.example.engine.TacticalRelic.GLASS_CANNON_DRILL.hazardPenaltyMultiplier >= 2)
+        assertTrue(com.example.engine.TacticalRelic.SEISMIC_RESONATOR.fracturesAdjacentSoftWall)
+        assertTrue(com.example.engine.TacticalRelic.PHASE_CAPACITOR.startWithKey)
+        assertEquals(50, com.example.engine.TacticalRelic.PHASE_CAPACITOR.startUltraCharge)
+    }
+
+    @Test
+    fun circuitProgressTelemetryAndRunGradeCalculatorAreAccurate() {
+        val start = com.example.engine.CircuitProgressTelemetry.computeProgressFraction(
+            remainingCircuitDist = 40,
+            initialCircuitDist = 40,
+            clearedBeacons = 0,
+            totalBeacons = 2,
+            finished = false
+        )
+        val mid = com.example.engine.CircuitProgressTelemetry.computeProgressFraction(
+            remainingCircuitDist = 20,
+            initialCircuitDist = 40,
+            clearedBeacons = 1,
+            totalBeacons = 2,
+            finished = false
+        )
+        val done = com.example.engine.CircuitProgressTelemetry.computeProgressFraction(
+            remainingCircuitDist = 0,
+            initialCircuitDist = 40,
+            clearedBeacons = 2,
+            totalBeacons = 2,
+            finished = true
+        )
+        assertEquals(0f, start, 0.001f)
+        assertTrue("Mid-race progress must advance monotonically", mid > start && mid < done)
+        assertEquals(1f, done, 0.001f)
+
+        val master = com.example.engine.RunGradeCalculator.evaluate(
+            isWin = true,
+            bestCombo = 6,
+            totalCritsLanded = 4,
+            shortcutsCarved = 3,
+            rivalRemainingSteps = 12,
+            beaconsCleared = 3,
+            timerRemaining = 95,
+            cellsExplored = 150,
+            boardSize = 21
+        )
+        assertEquals("S+ MASTER", master.gradeLabel)
+        assertEquals("S+", master.shortGrade)
+
+        val retry = com.example.engine.RunGradeCalculator.evaluate(
+            isWin = false,
+            bestCombo = 6,
+            totalCritsLanded = 4,
+            shortcutsCarved = 3,
+            rivalRemainingSteps = 0,
+            beaconsCleared = 2,
+            timerRemaining = 0,
+            cellsExplored = 100,
+            boardSize = 21
+        )
+        assertEquals("C RETRY", retry.gradeLabel)
+        assertEquals("C", retry.shortGrade)
+    }
 }

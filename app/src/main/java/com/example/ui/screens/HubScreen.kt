@@ -74,6 +74,7 @@ import com.example.engine.CampaignLevel
 import com.example.engine.Difficulty
 import com.example.engine.LiveBalanceConfig
 import com.example.engine.RivalPersonality
+import com.example.engine.TacticalRelic
 import com.example.engine.UpgradeType
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalizedStrings
@@ -106,6 +107,7 @@ fun HubScreen(
     onSelectRival: (RivalPersonality) -> Unit,
     onSelectArchetype: (BoardArchetype) -> Unit,
     onSelectBiomeOverride: (Biome?) -> Unit,
+    onSelectRelic: (TacticalRelic) -> Unit,
     onQuickPlayBoard: (BoardArchetype) -> Unit,
     onPlayRanked: () -> Unit,
     onPlayPractice: () -> Unit,
@@ -124,6 +126,8 @@ fun HubScreen(
     onToggleDpad: () -> Unit,
     ultraHdFxEnabled: Boolean,
     onToggleUltraHdFx: () -> Unit,
+    highContrastMode: Boolean,
+    onToggleHighContrast: () -> Unit,
     onDeleteAccountOrResetData: () -> Unit,
     onTestServer: (String) -> Unit,
     onOpenTutorial: () -> Unit,
@@ -263,6 +267,8 @@ fun HubScreen(
                                 selectedRival = uiState.selectedRival,
                                 selectedArchetype = uiState.selectedArchetype,
                                 selectedBiomeOverride = uiState.selectedBiomeOverride,
+                                selectedRelic = uiState.selectedRelic,
+                                totalWins = profile.totalWins,
                                 campaignProgress = campaignProgress,
                                 onSeedChange = onSeedChange,
                                 onTodaySeed = onTodaySeed,
@@ -270,6 +276,7 @@ fun HubScreen(
                                 onSelectRival = onSelectRival,
                                 onSelectArchetype = onSelectArchetype,
                                 onSelectBiomeOverride = onSelectBiomeOverride,
+                                onSelectRelic = onSelectRelic,
                                 onQuickPlayBoard = onQuickPlayBoard,
                                 onPlayRanked = onPlayRanked,
                                 onPlayPractice = onPlayPractice,
@@ -346,6 +353,8 @@ fun HubScreen(
                                 onToggleDpad = onToggleDpad,
                                 ultraHdFxEnabled = ultraHdFxEnabled,
                                 onToggleUltraHdFx = onToggleUltraHdFx,
+                                highContrastMode = highContrastMode,
+                                onToggleHighContrast = onToggleHighContrast,
                                 onDeleteAccountOrResetData = onDeleteAccountOrResetData,
                                 onTestServer = onTestServer,
                                 onOpenTutorial = onOpenTutorial

@@ -63,12 +63,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.focusable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -76,12 +86,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.PlayerProfileEntity
 import com.example.engine.CampaignCatalog
+import com.example.engine.CircuitProgressTelemetry
 import com.example.engine.ENGINE_VERSION
 import com.example.engine.GauntletStep
 import com.example.engine.MazeGenerator
 import com.example.engine.MinerRank
 import com.example.engine.OverclockChain
 import com.example.engine.PowerupType
+import com.example.engine.RunGradeCalculator
+import com.example.engine.TacticalRelic
 import com.example.engine.UpgradeType
 import com.example.engine.VerificationSource
 import com.example.i18n.AppStrings
@@ -100,6 +113,8 @@ import com.example.ui.theme.RivalCrimson
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
 import com.example.viewmodel.LiveRaceState
 import com.example.viewmodel.RaceStatus
 import kotlin.math.abs
@@ -113,6 +128,8 @@ fun GamePlayScreen(
     clearedLevelIds: Set<Int> = emptySet(),
     ultraHdFx: Boolean = true,
     onToggleUltraHdFx: () -> Unit = {},
+    highContrastMode: Boolean = false,
+    onToggleHighContrast: () -> Unit = {},
     onCellTapped: (Int, Int) -> Unit,
     onMove: (Int, Int) -> Unit,
     onMineTarget: () -> Unit,
@@ -140,6 +157,12 @@ fun GamePlayScreen(
     }
 
     val context = LocalContext.current
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(race.seed, race.status) {
+        if (race.status == RaceStatus.PLAYING) {
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
     val distToFinish = MazeGenerator.computeCircuitDistance(
         from = race.playerPos,
         uncapturedBeacons = race.remainingPlayerCheckpoints,
@@ -151,16 +174,45 @@ fun GamePlayScreen(
         finishPos = race.finishPos
     )
 
-    // Full-screen immersive game surface — MazeCanvas fills 100% edge-to-edge!
+    // Full-screen immersive game surface with Hardware Keyboard & Gamepad Support (WASD/Arrows/D-Pad/ABXY)
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianDeep)
+            .focusRequester(focusRequester)
+            .focusable()
+            .onPreviewKeyEvent { ev ->
+                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (race.status != RaceStatus.PLAYING) return@onPreviewKeyEvent false
+                when (ev.key) {
+                    Key.Escape, Key.P, Key.ButtonStart -> {
+                        onTogglePause()
+                        true
+                    }
+                    else -> {
+                        if (race.paused) return@onPreviewKeyEvent false
+                        when (ev.key) {
+                            Key.W, Key.DirectionUp -> { onMove(0, -1); true }
+                            Key.S, Key.DirectionDown -> { onMove(0, 1); true }
+                            Key.A, Key.DirectionLeft -> { onMove(-1, 0); true }
+                            Key.D, Key.DirectionRight -> { onMove(1, 0); true }
+                            Key.Spacebar, Key.Enter, Key.ButtonA -> { onMineTarget(); true }
+                            Key.ShiftLeft, Key.ShiftRight, Key.ButtonX -> { onMinerSurge(); true }
+                            Key.E, Key.ButtonY -> { onTriggerUltra(); true }
+                            Key.Q, Key.ButtonB -> { onSonar(); true }
+                            Key.M, Key.Tab, Key.ButtonSelect -> { onToggleFullMap(); true }
+                            Key.Z -> { onCycleZoom(); true }
+                            else -> false
+                        }
+                    }
+                }
+            }
     ) {
         MazeCanvas(
             race = race,
             founderAura = profile.founderPackOwned,
             ultraHdFx = ultraHdFx,
+            highContrastMode = highContrastMode,
             onCellTapped = onCellTapped,
             onSwipeDirection = onMove,
             onToggleFullMap = onToggleFullMap,
@@ -442,7 +494,14 @@ fun GamePlayScreen(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        if (race.shortcutsCarved > 0) {
+                        if (race.activeRelic != TacticalRelic.NONE) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = race.activeRelic.badge,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                                color = ForgedGold
+                            )
+                        } else if (race.shortcutsCarved > 0) {
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "✂️ ${race.shortcutsCarved}",
@@ -452,6 +511,27 @@ fun GamePlayScreen(
                         }
                     }
                 }
+
+                // Live Circuit Telemetry Progress Track (Player Gold vs Rival Crimson 0% -> 100%)
+                val playerProg = CircuitProgressTelemetry.computeProgressFraction(
+                    remainingCircuitDist = distToFinish,
+                    initialCircuitDist = race.totalCircuitSpan,
+                    clearedBeacons = race.playerCheckpointsCleared.size,
+                    totalBeacons = race.checkpoints.size,
+                    finished = race.status == RaceStatus.WON
+                )
+                val rivalProg = CircuitProgressTelemetry.computeProgressFraction(
+                    remainingCircuitDist = rivalDist,
+                    initialCircuitDist = race.totalCircuitSpan,
+                    clearedBeacons = race.rivalCheckpointsCleared.size,
+                    totalBeacons = race.checkpoints.size,
+                    finished = race.status == RaceStatus.LOST && rivalDist <= 0
+                )
+                LiveCircuitRaceTrackBar(
+                    playerFraction = playerProg,
+                    rivalFraction = rivalProg,
+                    totalBeacons = race.checkpoints.size
+                )
             }
 
             // Row 3: Translucent Stamina, Powerup & Live Fever 5x Charge Strip
@@ -1067,6 +1147,23 @@ fun GamePlayScreen(
                             )
                         }
                         OutlinedButton(
+                            onClick = onToggleHighContrast,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(
+                                1.2.dp,
+                                if (highContrastMode) CrystalCyan.copy(alpha = 0.8f) else ObsidianBorder
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("pause_toggle_high_contrast_button")
+                        ) {
+                            Text(
+                                text = if (highContrastMode) "👁️ High-Contrast Symbols: ON" else "👁️ High-Contrast Symbols: OFF",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = if (highContrastMode) CrystalCyan else TextSecondary
+                            )
+                        }
+                        OutlinedButton(
                             onClick = onOpenTutorial,
                             shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(1.2.dp, CrystalCyan.copy(alpha = 0.65f)),
@@ -1115,9 +1212,29 @@ fun GamePlayScreen(
                 onOverclockNextRace = onOverclockNextRace,
                 onShare = {
                     val v = race.lastVerifyResult
-                    val shareText = "Maze Miner Race v$ENGINE_VERSION | Seed ${race.seed} | Score ${race.score} | " +
-                        "Status: ${if (v?.verified == true) "VERIFIED #${v.rank ?: 1}" else "Expedition"} | " +
-                        "FP: ${v?.fingerprint?.take(12) ?: "-"}"
+                    val bd = race.lastBreakdown
+                    val rivalRem = MazeGenerator.computeCircuitDistance(
+                        from = race.rivalPos,
+                        uncapturedBeacons = race.remainingRivalCheckpoints,
+                        finishPos = race.finishPos
+                    )
+                    val grade = RunGradeCalculator.evaluate(
+                        isWin = race.status == RaceStatus.WON,
+                        bestCombo = bd?.bestCombo ?: race.bestCombo,
+                        totalCritsLanded = race.totalCritsLanded,
+                        shortcutsCarved = race.shortcutsCarved,
+                        rivalRemainingSteps = rivalRem,
+                        beaconsCleared = race.playerCheckpointsCleared.size,
+                        timerRemaining = race.timer,
+                        cellsExplored = bd?.cellsExplored ?: race.explored.size,
+                        boardSize = race.boardSize
+                    )
+                    val crownTag = if (race.runChallenges.isNotEmpty() && race.runChallenges.all { it.completed }) " 🏆TRIPLE CROWN" else ""
+                    val relicTag = if (race.activeRelic != TacticalRelic.NONE) " | Relic: ${race.activeRelic.title}" else ""
+                    val shareText = "⛏️ Maze Miner Race v$ENGINE_VERSION | Rank ${grade.gradeLabel}$crownTag\n" +
+                        "Seed: ${race.seed} (${race.boardSize}×${race.boardSize} ${race.biome.wireName}) | Score: ${race.score}$relicTag\n" +
+                        "Crits: ${race.totalCritsLanded}⚡ • Shortcuts: ${race.shortcutsCarved}✂️ | " +
+                        "${if (v?.verified == true) "VERIFIED #${v.rank ?: 1} (${v.fingerprint?.take(12) ?: "-"})" else "Expedition"}"
                     val intent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, shareText)
@@ -1424,22 +1541,19 @@ private fun PostRunModal(
                         uncapturedBeacons = race.remainingRivalCheckpoints,
                         finishPos = race.finishPos
                     )
-                    val totalBoardCells = (race.boardSize * race.boardSize).coerceAtLeast(1)
-                    val exploredPct = ((breakdown.cellsExplored * 100f) / totalBoardCells).roundToInt().coerceIn(1, 100)
-                    val efficiencyScore = (if (isWin) 40 else 0) +
-                        (breakdown.bestCombo * 3).coerceAtMost(18) +
-                        (race.totalCritsLanded * 3).coerceAtMost(12) +
-                        (race.shortcutsCarved * 4).coerceAtMost(12) +
-                        (rivalRemAtFinish * 2).coerceAtMost(22) +
-                        (race.playerCheckpointsCleared.size * 5).coerceAtMost(20) +
-                        (if (race.timer >= 80) 14 else if (race.timer >= 40) 7 else 0)
-                    val gradeLabel = when {
-                        isWin && efficiencyScore >= 96 -> "S+ MASTER"
-                        isWin && efficiencyScore >= 80 -> "S APEX"
-                        isWin && efficiencyScore >= 64 -> "A TACTICIAN"
-                        isWin -> "B MINER"
-                        else -> "C RETRY"
-                    }
+                    val gradeReport = RunGradeCalculator.evaluate(
+                        isWin = isWin,
+                        bestCombo = breakdown.bestCombo,
+                        totalCritsLanded = race.totalCritsLanded,
+                        shortcutsCarved = race.shortcutsCarved,
+                        rivalRemainingSteps = rivalRemAtFinish,
+                        beaconsCleared = race.playerCheckpointsCleared.size,
+                        timerRemaining = race.timer,
+                        cellsExplored = breakdown.cellsExplored,
+                        boardSize = race.boardSize
+                    )
+                    val exploredPct = gradeReport.exploredPct
+                    val gradeLabel = gradeReport.gradeLabel
                     val gradeColor = when {
                         gradeLabel.startsWith("S+") -> Color(0xFFFFEA00)
                         gradeLabel.startsWith("S") -> ForgedGold
@@ -1518,6 +1632,10 @@ private fun PostRunModal(
                             BreakdownRow(strings.gems, "${breakdown.gemsCollected} (+${breakdown.walletGemsEarned} 💎)")
                             BreakdownRow("Blocks / Best Combo", "${breakdown.blocksBroken} / x${breakdown.bestCombo}")
                             BreakdownRow("Time / Maze Explored", "${breakdown.elapsedTicks}s / ${breakdown.cellsExplored} ($exploredPct%)")
+                            if (race.activeRelic != TacticalRelic.NONE) {
+                                val fracSuffix = if (race.relicFracturesTriggered > 0) " (${race.relicFracturesTriggered} fractures)" else ""
+                                BreakdownRow("Tactical Relic", "${race.activeRelic.title}$fracSuffix")
+                            }
                             BreakdownRow("Board / Biome", "${race.boardSize}×${race.boardSize} • ${race.biome.wireName}")
                         }
                     }
@@ -1764,5 +1882,82 @@ private fun BreakdownRow(label: String, value: String) {
             style = MaterialTheme.typography.labelMedium,
             color = TextPrimary
         )
+    }
+}
+
+@Composable
+private fun LiveCircuitRaceTrackBar(
+    playerFraction: Float,
+    rivalFraction: Float,
+    totalBeacons: Int
+) {
+    val pFrac = playerFraction.coerceIn(0f, 1f)
+    val rFrac = rivalFraction.coerceIn(0f, 1f)
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = ObsidianCard.copy(alpha = 0.80f),
+        border = BorderStroke(1.dp, ObsidianBorder.copy(alpha = 0.7f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("hud_live_circuit_track")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "START",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily, fontWeight = FontWeight.Bold),
+                color = TextMuted
+            )
+            Canvas(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(12.dp)
+            ) {
+                val cy = size.height * 0.5f
+                val pad = 6f
+                val trackW = (size.width - pad * 2f).coerceAtLeast(1f)
+                // Base rail
+                drawLine(
+                    color = Color.White.copy(alpha = 0.16f),
+                    start = Offset(pad, cy),
+                    end = Offset(pad + trackW, cy),
+                    strokeWidth = 4f
+                )
+                // Player gold progress fill
+                drawLine(
+                    color = ForgedGold.copy(alpha = 0.82f),
+                    start = Offset(pad, cy),
+                    end = Offset(pad + trackW * pFrac, cy),
+                    strokeWidth = 4f
+                )
+                // Beacon milestone ticks
+                if (totalBeacons > 0) {
+                    for (i in 1..totalBeacons) {
+                        val bx = pad + trackW * (i.toFloat() / (totalBeacons + 1).toFloat())
+                        drawCircle(
+                            color = CrystalCyan.copy(alpha = 0.75f),
+                            radius = 2.6f,
+                            center = Offset(bx, cy)
+                        )
+                    }
+                }
+                // Rival marker (crimson dot)
+                val rx = pad + trackW * rFrac
+                drawCircle(color = Color.White, radius = 5.4f, center = Offset(rx, cy))
+                drawCircle(color = RivalCrimson, radius = 4.0f, center = Offset(rx, cy))
+                // Player marker (forged gold dot on top)
+                val px = pad + trackW * pFrac
+                drawCircle(color = Color.White, radius = 6.2f, center = Offset(px, cy))
+                drawCircle(color = ForgedGold, radius = 4.6f, center = Offset(px, cy))
+            }
+            Text(
+                text = "${(pFrac * 100f).roundToInt()}%",
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily, fontWeight = FontWeight.Black),
+                color = ForgedGold
+            )
+        }
     }
 }

@@ -593,6 +593,8 @@ private fun MazeMinerRoot(
                             onToggleMusic = viewModel::toggleMusic,
                             ultraHdFx = uiState.ultraHdFxEnabled,
                             onToggleUltraHdFx = viewModel::toggleUltraHdFx,
+                            highContrastMode = uiState.highContrastMode,
+                            onToggleHighContrast = viewModel::toggleHighContrastMode,
                             onPlayAgain = viewModel::replayCurrentRace,
                             onRaceTheirGhost = viewModel::raceTheirGhost,
                             onNextRace = viewModel::startNextRace,
@@ -629,6 +631,7 @@ private fun MazeMinerRoot(
                     onSelectRival = viewModel::setRival,
                     onSelectArchetype = viewModel::setBoardArchetype,
                     onSelectBiomeOverride = viewModel::setBiomeOverride,
+                    onSelectRelic = viewModel::selectRelic,
                     onQuickPlayBoard = viewModel::startBoardQuickPlay,
                     onPlayRanked = { viewModel.startRace(practice = false) },
                     onPlayPractice = { viewModel.startRace(practice = true) },
@@ -647,6 +650,8 @@ private fun MazeMinerRoot(
                     onToggleDpad = viewModel::toggleShowDpad,
                     ultraHdFxEnabled = uiState.ultraHdFxEnabled,
                     onToggleUltraHdFx = viewModel::toggleUltraHdFx,
+                    highContrastMode = uiState.highContrastMode,
+                    onToggleHighContrast = viewModel::toggleHighContrastMode,
                     onDeleteAccountOrResetData = {
                         if (isGuest) {
                             viewModel.resetLocalProgress {

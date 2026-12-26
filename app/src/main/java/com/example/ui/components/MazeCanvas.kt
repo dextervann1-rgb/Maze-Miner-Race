@@ -112,6 +112,7 @@ fun MazeCanvas(
     race: LiveRaceState,
     founderAura: Boolean = false,
     ultraHdFx: Boolean = true,
+    highContrastMode: Boolean = false,
     onCellTapped: (Int, Int) -> Unit,
     onSwipeDirection: (Int, Int) -> Unit,
     onToggleFullMap: () -> Unit = {},
@@ -1481,6 +1482,38 @@ fun MazeCanvas(
                             accent = if (race.feverRemainingSec > 0) ForgedGold else CrystalCyan
                         )
                     }
+                    val impactFlashIntensity = when {
+                        ultraBeamAnim.value > 0.08f -> ultraBeamAnim.value
+                        race.lastHitExploded && hitAnim.value > 0.1f -> hitAnim.value * 0.85f
+                        else -> 0f
+                    }
+                    if (impactFlashIntensity > 0.05f) {
+                        draw3DChromaticImpactFlash(
+                            intensity = impactFlashIntensity,
+                            accent = if (ultraBeamAnim.value > 0.08f) CrystalCyan else VolcanicOrange
+                        )
+                    }
+                }
+            }
+
+            if (highContrastMode) {
+                val obj = race.nextPlayerObjective
+                val objCenter = Offset(
+                    x = originX + (obj.x + 0.5f) * cellSize,
+                    y = originY + (obj.y + 0.5f) * cellSize
+                )
+                val hcRivalCenter = Offset(
+                    x = originX + (rivalAnimX + 0.5f) * cellSize,
+                    y = originY + (rivalAnimY + 0.5f) * cellSize
+                )
+                with(DynamicFx3DRenderer) {
+                    drawHighContrastEntityMarkers(
+                        playerCenter = playerCenter,
+                        rivalCenter = hcRivalCenter,
+                        objectiveCenter = objCenter,
+                        cellSize = cellSize,
+                        scratchPath = scratchPath
+                    )
                 }
             }
 
