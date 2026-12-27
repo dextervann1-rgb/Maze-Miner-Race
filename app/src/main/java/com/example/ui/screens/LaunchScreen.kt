@@ -98,6 +98,7 @@ fun LaunchScreen(
     dailySeed: String,
     isGuest: Boolean,
     featuredCommunitySeed: CommunityMazeSeed? = null,
+    dailyContracts: com.example.engine.DailyContractBoardState? = null,
     onSignInWithGoogle: () -> Unit,
     onPlayExpedition: () -> Unit,
     onQuickPlayBoard: (BoardArchetype) -> Unit,
@@ -105,6 +106,7 @@ fun LaunchScreen(
     onPlayGauntlet: () -> Unit,
     onPlayAbyssal: () -> Unit,
     onPlayFeaturedSeed: (CommunityMazeSeed) -> Unit = {},
+    onOpenDailyContracts: () -> Unit = {},
     onOpenHub: () -> Unit,
     onOpenLanguages: () -> Unit,
     onOpenTutorial: () -> Unit
@@ -216,6 +218,26 @@ fun LaunchScreen(
                         },
                         text = "${profile.streak}"
                     )
+                    if (dailyContracts != null) {
+                        val ready = dailyContracts.claimableCount > 0
+                        Surface(
+                            onClick = onOpenDailyContracts,
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (ready) EmeraldGem.copy(alpha = 0.22f) else ObsidianCard.copy(alpha = 0.86f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (ready) EmeraldGem else CrystalCyan.copy(alpha = 0.45f)
+                            ),
+                            modifier = Modifier.testTag("launch_daily_contracts_pill")
+                        ) {
+                            Text(
+                                text = if (ready) "🎁 CLAIM (${dailyContracts.claimableCount})" else "📋 ${dailyContracts.completedCount}/3",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = if (ready) EmeraldGem else CrystalCyan,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
                 }
 
                 Row(

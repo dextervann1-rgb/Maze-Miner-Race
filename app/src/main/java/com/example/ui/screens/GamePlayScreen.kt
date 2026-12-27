@@ -66,7 +66,10 @@ import androidx.compose.material3.Text
 import androidx.compose.foundation.focusable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -101,6 +104,7 @@ import com.example.i18n.AppStrings
 import com.example.i18n.LocalizedStrings
 import com.example.ui.components.BottomMapAndUltraDeck
 import com.example.ui.components.MazeCanvas
+import com.example.ui.components.PostRaceRouteAnalyzer
 import com.example.ui.theme.CrystalCyan
 import com.example.ui.theme.EmeraldGem
 import com.example.ui.theme.ForgedGold
@@ -1638,6 +1642,28 @@ private fun PostRunModal(
                             }
                             BreakdownRow("Board / Biome", "${race.boardSize}×${race.boardSize} • ${race.biome.wireName}")
                         }
+                    }
+                }
+
+                // Expandable Interactive Top-Down Route Heatmap & Replay Scrubber
+                if (race.myTrail.size > 1) {
+                    var showRouteAnalyzer by remember(race.seed, race.tickCount) { mutableStateOf(false) }
+                    OutlinedButton(
+                        onClick = { showRouteAnalyzer = !showRouteAnalyzer },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, CrystalCyan.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("postrun_toggle_route_analyzer")
+                    ) {
+                        Text(
+                            text = if (showRouteAnalyzer) "Hide Tactical Route Analyzer" else "📊 Inspect Route Heatmap & Replay",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = CrystalCyan
+                        )
+                    }
+                    if (showRouteAnalyzer) {
+                        PostRaceRouteAnalyzer(race = race)
                     }
                 }
 

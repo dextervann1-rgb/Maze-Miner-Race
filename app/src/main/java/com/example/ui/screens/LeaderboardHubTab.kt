@@ -16,15 +16,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AssignmentTurnedIn
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -32,10 +35,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.LeaderboardEntity
+import com.example.engine.DailyContractBoardState
+import com.example.engine.DailyContractEngine
 import com.example.engine.EngineSelfTestResult
 import com.example.engine.VerifyResult
 import com.example.i18n.LocalizedStrings
@@ -57,6 +63,10 @@ fun LeaderboardHubTab(
     entries: List<LeaderboardEntity>,
     lastReceipt: VerifyResult?,
     selfTests: List<EngineSelfTestResult>,
+    dailyContracts: DailyContractBoardState? = null,
+    onClaimDailyContract: (String) -> Unit = {},
+    onClaimDailyJackpot: () -> Unit = {},
+    onReplaySeed: (String) -> Unit = {},
     onRunSelfTests: () -> Unit,
     onClearBoard: () -> Unit
 ) {
@@ -65,6 +75,159 @@ fun LeaderboardHubTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Daily Tactical Contracts Board (3 UTC-Rotating Contracts + 100 Gem All-Clear Jackpot)
+        if (dailyContracts != null) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = ObsidianCard,
+                    border = BorderStroke(1.2.dp, ForgedGold.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("ranks_daily_contracts_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.AssignmentTurnedIn,
+                                    contentDescription = null,
+                                    tint = ForgedGold,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = "Daily Tactical Contracts",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = ForgedGold
+                                    )
+                                    Text(
+                                        text = "UTC ${dailyContracts.dateKey} • ${dailyContracts.completedCount}/3 Complete",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextMuted
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = EmeraldGem.copy(alpha = 0.16f)
+                            ) {
+                                Text(
+                                    text = "+${DailyContractEngine.ALL_CLEAR_JACKPOT_GEMS}💎 BONUS",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = EmeraldGem,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        dailyContracts.contracts.forEach { contract ->
+                            val frac = (contract.progress.toFloat() / contract.target.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = ObsidianDeep,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (contract.isClaimable) EmeraldGem else ObsidianBorder
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = contract.title,
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                color = if (contract.claimed) TextMuted else TextPrimary
+                                            )
+                                            Text(
+                                                text = "${contract.progress}/${contract.target}",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
+                                                color = if (contract.isCompleted) EmeraldGem else CrystalCyan
+                                            )
+                                        }
+                                        Text(
+                                            text = contract.subtitle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextSecondary
+                                        )
+                                        LinearProgressIndicator(
+                                            progress = { frac },
+                                            color = if (contract.isCompleted) EmeraldGem else ForgedGold,
+                                            trackColor = ObsidianCard,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(5.dp)
+                                                .clip(RoundedCornerShape(999.dp))
+                                        )
+                                    }
+                                    if (contract.isClaimable) {
+                                        Button(
+                                            onClick = { onClaimDailyContract(contract.id) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = EmeraldGem,
+                                                contentColor = ObsidianDeep
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                            modifier = Modifier.testTag("claim_contract_${contract.kind.name.lowercase()}")
+                                        ) {
+                                            Text("+${contract.rewardGems}💎", fontWeight = FontWeight.Black)
+                                        }
+                                    } else {
+                                        Text(
+                                            text = if (contract.claimed) "DONE" else "+${contract.rewardGems}💎",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = if (contract.claimed) EmeraldGem else ForgedGold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (dailyContracts.jackpotClaimable) {
+                            Button(
+                                onClick = onClaimDailyJackpot,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = ForgedGold,
+                                    contentColor = ObsidianDeep
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("claim_daily_jackpot_button")
+                            ) {
+                                Text(
+                                    text = "🏆 CLAIM ALL-CLEAR JACKPOT (+${DailyContractEngine.ALL_CLEAR_JACKPOT_GEMS} 💎)",
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Verified Leaderboard Header
         item {
             Row(
@@ -103,6 +266,22 @@ fun LeaderboardHubTab(
                             modifier = Modifier.size(16.dp)
                         )
                     }
+                }
+            }
+        }
+
+        // Career Verified Analytics Summary Strip
+        if (entries.isNotEmpty()) {
+            item {
+                val bestScore = entries.maxOf { it.serverScore }
+                val fastestSec = entries.minOf { it.timeSeconds }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    RankStatChip("Verified", "${entries.size}", CrystalCyan, Modifier.weight(1f))
+                    RankStatChip("Best Score", "$bestScore", ForgedGold, Modifier.weight(1f))
+                    RankStatChip("Fastest", "${fastestSec}s", EmeraldGem, Modifier.weight(1f))
                 }
             }
         }
@@ -187,16 +366,37 @@ fun LeaderboardHubTab(
                             }
                         }
 
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = EmeraldGem.copy(alpha = 0.16f)
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(
-                                text = row.verifiedSource,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = EmeraldGem,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = EmeraldGem.copy(alpha = 0.16f)
+                            ) {
+                                Text(
+                                    text = row.verifiedSource,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldGem,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { onReplaySeed(row.seed) },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, CrystalCyan.copy(alpha = 0.55f)),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("leaderboard_replay_seed_$index")
+                            ) {
+                                Icon(
+                                    Icons.Filled.PlayArrow,
+                                    contentDescription = "Race ${row.seed}",
+                                    tint = CrystalCyan,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text("Race", style = MaterialTheme.typography.labelSmall, color = CrystalCyan)
+                            }
                         }
                     }
                 }
@@ -335,6 +535,41 @@ fun LeaderboardHubTab(
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun RankStatChip(
+    label: String,
+    value: String,
+    accent: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = ObsidianCard,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    fontFamily = MonoFontFamily
+                ),
+                color = accent
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextMuted
+            )
         }
     }
 }

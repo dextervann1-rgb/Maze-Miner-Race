@@ -119,6 +119,9 @@ fun HubScreen(
     onClaimQuests: () -> Unit,
     onRunSelfTests: () -> Unit,
     onClearBoard: () -> Unit,
+    onClaimDailyContract: (String) -> Unit,
+    onClaimDailyJackpot: () -> Unit,
+    onReplayLeaderboardSeed: (String) -> Unit,
     onSelectLanguage: (AppLanguage) -> Unit,
     onToggleSound: () -> Unit,
     onToggleMusic: () -> Unit,
@@ -333,6 +336,10 @@ fun HubScreen(
                                 entries = leaderboard,
                                 lastReceipt = uiState.lastVerifiedReceipt,
                                 selfTests = uiState.selfTestResults,
+                                dailyContracts = uiState.dailyContracts,
+                                onClaimDailyContract = onClaimDailyContract,
+                                onClaimDailyJackpot = onClaimDailyJackpot,
+                                onReplaySeed = onReplayLeaderboardSeed,
                                 onRunSelfTests = onRunSelfTests,
                                 onClearBoard = onClearBoard
                             )

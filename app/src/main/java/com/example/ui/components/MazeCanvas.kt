@@ -1517,6 +1517,52 @@ fun MazeCanvas(
                 }
             }
 
+            // 3D Off-Screen Perimeter Chevrons: always show direction to next Beacon/Portal & Rival when zoomed in
+            if (!isFullMap) {
+                val obj = race.nextPlayerObjective
+                val objScreenX = originX + (obj.x + 0.5f) * cellSize
+                val objScreenY = originY + (obj.y + 0.5f) * cellSize
+                val rivalScreenX = originX + (rivalAnimX + 0.5f) * cellSize
+                val rivalScreenY = originY + (rivalAnimY + 0.5f) * cellSize
+                val marginX = 28f
+                val marginTop = (size.height * 0.23f).coerceAtLeast(150f)
+                val marginBottom = (size.height * 0.25f).coerceAtLeast(165f)
+                with(DynamicFx3DRenderer) {
+                    DynamicFx3DMath.computeEdgeIndicator(
+                        targetX = rivalScreenX,
+                        targetY = rivalScreenY,
+                        viewportWidth = size.width,
+                        viewportHeight = size.height,
+                        marginX = marginX,
+                        marginTop = marginTop,
+                        marginBottom = marginBottom
+                    )?.let { rivalEdge ->
+                        draw3DOffscreenEdgeChevron(
+                            edge = rivalEdge,
+                            accent = RivalCrimson,
+                            pulse = pulse,
+                            scratchPath = scratchPath
+                        )
+                    }
+                    DynamicFx3DMath.computeEdgeIndicator(
+                        targetX = objScreenX,
+                        targetY = objScreenY,
+                        viewportWidth = size.width,
+                        viewportHeight = size.height,
+                        marginX = marginX,
+                        marginTop = marginTop,
+                        marginBottom = marginBottom
+                    )?.let { objEdge ->
+                        draw3DOffscreenEdgeChevron(
+                            edge = objEdge,
+                            accent = if (race.portalUnlocked) EmeraldGem else ForgedGold,
+                            pulse = pulse,
+                            scratchPath = scratchPath
+                        )
+                    }
+                }
+            }
+
             // Atmospheric Biome Edge Vignette (volcanic heat haze, arctic aurora sheen, desert mist, cavern depth, arcane glow)
             drawBiomeAtmosphereVignette(
                 biome = race.biome,

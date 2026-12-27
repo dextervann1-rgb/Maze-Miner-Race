@@ -89,6 +89,43 @@ object DynamicFx3DMath {
         val scale = (maxOffsetPx * clamped) / len
         return (vx * scale) to (vy * scale)
     }
+
+    data class EdgeIndicatorPos(val x: Float, val y: Float, val angleRad: Float)
+
+    /**
+     * Computes screen-perimeter intersection point + heading angle when a world entity lies outside
+     * the visible viewport. Returns null if the entity is already visible on screen.
+     */
+    fun computeEdgeIndicator(
+        targetX: Float,
+        targetY: Float,
+        viewportWidth: Float,
+        viewportHeight: Float,
+        marginX: Float,
+        marginTop: Float,
+        marginBottom: Float
+    ): EdgeIndicatorPos? {
+        if (viewportWidth <= marginX * 2f || viewportHeight <= (marginTop + marginBottom)) return null
+        if (targetX in marginX..(viewportWidth - marginX) &&
+            targetY in marginTop..(viewportHeight - marginBottom)
+        ) {
+            return null
+        }
+        val cx = viewportWidth * 0.5f
+        val cy = (marginTop + (viewportHeight - marginBottom)) * 0.5f
+        val dx = targetX - cx
+        val dy = targetY - cy
+        if (abs(dx) < 0.001f && abs(dy) < 0.001f) return null
+        val halfW = (viewportWidth * 0.5f - marginX).coerceAtLeast(10f)
+        val halfH = ((viewportHeight - marginTop - marginBottom) * 0.5f).coerceAtLeast(10f)
+        val tx = if (abs(dx) > 0.001f) halfW / abs(dx) else Float.MAX_VALUE
+        val ty = if (abs(dy) > 0.001f) halfH / abs(dy) else Float.MAX_VALUE
+        val t = kotlin.math.min(tx, ty)
+        val ix = (cx + dx * t).coerceIn(marginX, viewportWidth - marginX)
+        val iy = (cy + dy * t).coerceIn(marginTop, viewportHeight - marginBottom)
+        val angle = kotlin.math.atan2(dy.toDouble(), dx.toDouble()).toFloat()
+        return EdgeIndicatorPos(ix, iy, angle)
+    }
 }
 
 /**
@@ -568,6 +605,50 @@ object DynamicFx3DRenderer {
                 style = Stroke(width = strokePx)
             )
         }
+    }
+
+    /**
+     * Sleek glowing 3D screen-perimeter directional chevron for off-screen Beacons, Portals, or Rival threats.
+     */
+    fun DrawScope.draw3DOffscreenEdgeChevron(
+        edge: DynamicFx3DMath.EdgeIndicatorPos,
+        accent: Color,
+        pulse: Float,
+        scratchPath: Path
+    ) {
+        val r = 13f + 2f * pulse
+        val cosA = cos(edge.angleRad)
+        val sinA = sin(edge.angleRad)
+        val tipX = edge.x + cosA * r
+        val tipY = edge.y + sinA * r
+        val backX = edge.x - cosA * (r * 0.65f)
+        val backY = edge.y - sinA * (r * 0.65f)
+        val perpX = -sinA * (r * 0.68f)
+        val perpY = cosA * (r * 0.68f)
+
+        // Outer ambient halo
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(accent.copy(alpha = 0.48f * pulse), Color.Transparent),
+                center = Offset(edge.x, edge.y),
+                radius = r * 2.1f
+            ),
+            radius = r * 2.1f,
+            center = Offset(edge.x, edge.y)
+        )
+        // Faceted chevron arrow
+        scratchPath.reset()
+        scratchPath.moveTo(tipX, tipY)
+        scratchPath.lineTo(backX + perpX, backY + perpY)
+        scratchPath.lineTo(edge.x - cosA * (r * 0.2f), edge.y - sinA * (r * 0.2f))
+        scratchPath.lineTo(backX - perpX, backY - perpY)
+        scratchPath.close()
+        drawPath(path = scratchPath, color = accent.copy(alpha = 0.94f))
+        drawPath(
+            path = scratchPath,
+            color = Color.White.copy(alpha = 0.85f),
+            style = Stroke(width = 1.6f)
+        )
     }
 
     fun biomeAccentColor(biome: Biome): Color = when (biome) {

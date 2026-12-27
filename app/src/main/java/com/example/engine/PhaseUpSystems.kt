@@ -195,3 +195,191 @@ object RunGradeCalculator {
         )
     }
 }
+
+enum class DailyContractKind {
+    PRECISION_CRITS,
+    SHORTCUT_BREACHES,
+    WALLS_BROKEN,
+    BEACONS_SYNCED,
+    GEMS_COLLECTED,
+    RACE_VICTORIES
+}
+
+data class DailyContract(
+    val id: String,
+    val kind: DailyContractKind,
+    val title: String,
+    val subtitle: String,
+    val target: Int,
+    val progress: Int = 0,
+    val rewardGems: Int,
+    val claimed: Boolean = false
+) {
+    val isCompleted: Boolean get() = progress >= target
+    val isClaimable: Boolean get() = isCompleted && !claimed
+}
+
+data class DailyContractBoardState(
+    val dateKey: String,
+    val contracts: List<DailyContract>,
+    val jackpotClaimed: Boolean = false
+) {
+    val allCompleted: Boolean get() = contracts.isNotEmpty() && contracts.all { it.isCompleted }
+    val jackpotClaimable: Boolean get() = allCompleted && !jackpotClaimed
+    val completedCount: Int get() = contracts.count { it.isCompleted }
+    val claimableCount: Int get() = contracts.count { it.isClaimable } + if (jackpotClaimable) 1 else 0
+}
+
+/**
+ * Deterministic UTC-date-seeded Daily Tactical Contracts:
+ * Generates 3 unique rotating daily objectives + a +100 Gem All-Clear Jackpot.
+ */
+object DailyContractEngine {
+    const val ALL_CLEAR_JACKPOT_GEMS = 100
+
+    private data class Template(
+        val kind: DailyContractKind,
+        val title: String,
+        val subtitle: String,
+        val target: Int,
+        val rewardGems: Int
+    )
+
+    private val pool = listOf(
+        Template(
+            kind = DailyContractKind.PRECISION_CRITS,
+            title = "Precision Striker",
+            subtitle = "Land 5 timed Precision Crits",
+            target = 5,
+            rewardGems = 45
+        ),
+        Template(
+            kind = DailyContractKind.SHORTCUT_BREACHES,
+            title = "Shortcut Architect",
+            subtitle = "Carve 3 wall shortcuts",
+            target = 3,
+            rewardGems = 55
+        ),
+        Template(
+            kind = DailyContractKind.WALLS_BROKEN,
+            title = "Tunnel Breaker",
+            subtitle = "Shatter 25 subterranean walls",
+            target = 25,
+            rewardGems = 40
+        ),
+        Template(
+            kind = DailyContractKind.BEACONS_SYNCED,
+            title = "Relay Specialist",
+            subtitle = "Sync 6 Quadrant Relay Beacons",
+            target = 6,
+            rewardGems = 50
+        ),
+        Template(
+            kind = DailyContractKind.GEMS_COLLECTED,
+            title = "Vein Prospector",
+            subtitle = "Collect 15 maze gems",
+            target = 15,
+            rewardGems = 45
+        ),
+        Template(
+            kind = DailyContractKind.RACE_VICTORIES,
+            title = "Apex Victor",
+            subtitle = "Win 2 circuit races today",
+            target = 2,
+            rewardGems = 65
+        )
+    )
+
+    fun generateForDate(dateKey: String): DailyContractBoardState {
+        val hash = DeterministicRng.fnv1aHash("daily_contracts|$dateKey").toInt() and 0x7FFFFFFF
+        val indices = pool.indices.toMutableList()
+        val chosen = ArrayList<DailyContract>(3)
+        var cursor = hash
+        repeat(3) { slot ->
+            val pickIdx = (cursor % indices.size).coerceIn(0, indices.lastIndex)
+            val tmpl = pool[indices.removeAt(pickIdx)]
+            chosen.add(
+                DailyContract(
+                    id = "${dateKey}_c${slot}_${tmpl.kind.name.lowercase()}",
+                    kind = tmpl.kind,
+                    title = tmpl.title,
+                    subtitle = tmpl.subtitle,
+                    target = tmpl.target,
+                    rewardGems = tmpl.rewardGems
+                )
+            )
+            cursor = (cursor / 7) + 17 * (slot + 1)
+        }
+        return DailyContractBoardState(dateKey = dateKey, contracts = chosen)
+    }
+
+    fun applyProgress(
+        board: DailyContractBoardState,
+        deltas: Map<DailyContractKind, Int>
+    ): DailyContractBoardState {
+        if (deltas.isEmpty()) return board
+        val updated = board.contracts.map { c ->
+            val d = deltas[c.kind] ?: 0
+            if (d <= 0) c else c.copy(progress = (c.progress + d).coerceAtMost(c.target))
+        }
+        return board.copy(contracts = updated)
+    }
+
+    fun claimContract(board: DailyContractBoardState, contractId: String): Pair<DailyContractBoardState, Int> {
+        var payout = 0
+        val updated = board.contracts.map { c ->
+            if (c.id == contractId && c.isClaimable) {
+                payout = c.rewardGems
+                c.copy(claimed = true)
+            } else {
+                c
+            }
+        }
+        return board.copy(contracts = updated) to payout
+    }
+
+    fun claimAllClearJackpot(board: DailyContractBoardState): Pair<DailyContractBoardState, Int> {
+        if (!board.jackpotClaimable) return board to 0
+        return board.copy(jackpotClaimed = true) to ALL_CLEAR_JACKPOT_GEMS
+    }
+}
+
+object DailyContractPrefs {
+    private const val PREFS_NAME = "maze_miner_daily_contracts"
+    private const val KEY_DATE = "contract_date"
+    private const val KEY_JACKPOT = "jackpot_claimed"
+
+    fun loadForDate(context: Context, dateKey: String): DailyContractBoardState {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val base = DailyContractEngine.generateForDate(dateKey)
+        if (prefs.getString(KEY_DATE, null) != dateKey) {
+            save(context, base)
+            return base
+        }
+        val restored = base.contracts.map { c ->
+            c.copy(
+                progress = prefs.getInt("prog_${c.id}", 0).coerceIn(0, c.target),
+                claimed = prefs.getBoolean("claim_${c.id}", false)
+            )
+        }
+        return base.copy(
+            contracts = restored,
+            jackpotClaimed = prefs.getBoolean(KEY_JACKPOT, false)
+        )
+    }
+
+    fun save(context: Context, board: DailyContractBoardState) {
+        val editor = context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .putString(KEY_DATE, board.dateKey)
+            .putBoolean(KEY_JACKPOT, board.jackpotClaimed)
+        board.contracts.forEach { c ->
+            editor.putInt("prog_${c.id}", c.progress)
+            editor.putBoolean("claim_${c.id}", c.claimed)
+        }
+        editor.apply()
+    }
+}
+

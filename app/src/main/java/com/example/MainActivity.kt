@@ -557,6 +557,7 @@ private fun MazeMinerRoot(
                     dailySeed = uiState.seedInput,
                     isGuest = isGuest,
                     featuredCommunitySeed = featuredCommunitySeed,
+                    dailyContracts = uiState.dailyContracts,
                     onSignInWithGoogle = triggerGoogleUpgrade,
                     onPlayExpedition = viewModel::startNextPlayableCampaignLevel,
                     onQuickPlayBoard = viewModel::startBoardQuickPlay,
@@ -567,6 +568,7 @@ private fun MazeMinerRoot(
                         if (seed.id.isNotBlank()) cloudViewModel?.onPlayCommunitySeed(seed)
                         viewModel.startCommunitySeedRace(seed)
                     },
+                    onOpenDailyContracts = { viewModel.openHub(HubTab.RANKS) },
                     onOpenHub = { viewModel.openHub(HubTab.RACE) },
                     onOpenLanguages = { viewModel.setLanguageSheetVisible(true) },
                     onOpenTutorial = { viewModel.setTutorialVisible(true) }
@@ -643,6 +645,9 @@ private fun MazeMinerRoot(
                     onClaimQuests = viewModel::claimDailyQuests,
                     onRunSelfTests = viewModel::runEngineSelfTests,
                     onClearBoard = viewModel::clearLeaderboard,
+                    onClaimDailyContract = viewModel::claimDailyContract,
+                    onClaimDailyJackpot = viewModel::claimDailyContractJackpot,
+                    onReplayLeaderboardSeed = viewModel::playRankedSeed,
                     onSelectLanguage = viewModel::setLanguage,
                     onToggleSound = viewModel::toggleSound,
                     onToggleMusic = viewModel::toggleMusic,

@@ -766,4 +766,67 @@ class MazeMinerEngineTest {
         assertEquals("C RETRY", retry.gradeLabel)
         assertEquals("C", retry.shortGrade)
     }
+
+    @Test
+    fun dailyContractsAreUtcDeterministicAndClaimIdempotentlyWithJackpot() {
+        val boardA = com.example.engine.DailyContractEngine.generateForDate("2026-12-26")
+        val boardB = com.example.engine.DailyContractEngine.generateForDate("2026-12-26")
+        assertEquals(boardA, boardB)
+        assertEquals(3, boardA.contracts.size)
+        assertEquals(3, boardA.contracts.map { it.kind }.toSet().size)
+        assertFalse(boardA.jackpotClaimable)
+
+        // Complete all 3 contracts
+        val maxDeltas = boardA.contracts.associate { it.kind to it.target + 5 }
+        val completed = com.example.engine.DailyContractEngine.applyProgress(boardA, maxDeltas)
+        assertEquals(3, completed.completedCount)
+        assertTrue(completed.allCompleted)
+        assertTrue(completed.jackpotClaimable)
+        completed.contracts.forEach { c ->
+            assertEquals("Progress must clamp at target", c.target, c.progress)
+            assertTrue(c.isClaimable)
+        }
+
+        // Claim first contract twice: second claim must pay 0 (idempotent)
+        val firstId = completed.contracts.first().id
+        val expectedReward = completed.contracts.first().rewardGems
+        val (afterFirst, paid1) = com.example.engine.DailyContractEngine.claimContract(completed, firstId)
+        assertEquals(expectedReward, paid1)
+        val (_, paid2) = com.example.engine.DailyContractEngine.claimContract(afterFirst, firstId)
+        assertEquals(0, paid2)
+
+        // Claim All-Clear Jackpot twice: second claim must pay 0
+        val (afterJackpot, jp1) = com.example.engine.DailyContractEngine.claimAllClearJackpot(afterFirst)
+        assertEquals(com.example.engine.DailyContractEngine.ALL_CLEAR_JACKPOT_GEMS, jp1)
+        val (_, jp2) = com.example.engine.DailyContractEngine.claimAllClearJackpot(afterJackpot)
+        assertEquals(0, jp2)
+    }
+
+    @Test
+    fun offscreenEdgeIndicatorClampsToViewportPerimeterAndReturnsNullOnScreen() {
+        val onScreen = com.example.ui.components.DynamicFx3DMath.computeEdgeIndicator(
+            targetX = 500f,
+            targetY = 600f,
+            viewportWidth = 1000f,
+            viewportHeight = 1600f,
+            marginX = 30f,
+            marginTop = 150f,
+            marginBottom = 160f
+        )
+        assertEquals(null, onScreen)
+
+        val offRight = com.example.ui.components.DynamicFx3DMath.computeEdgeIndicator(
+            targetX = 1800f,
+            targetY = 800f,
+            viewportWidth = 1000f,
+            viewportHeight = 1600f,
+            marginX = 30f,
+            marginTop = 150f,
+            marginBottom = 160f
+        )
+        assertNotNull(offRight)
+        assertEquals(970f, offRight!!.x, 0.5f)
+        assertTrue("Edge Y must stay within vertical safe margins", offRight.y in 150f..1440f)
+        assertTrue("Rightward off-screen indicator must point near 0 rad", kotlin.math.abs(offRight.angleRad) < 0.25f)
+    }
 }

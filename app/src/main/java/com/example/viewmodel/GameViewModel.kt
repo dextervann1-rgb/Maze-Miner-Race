@@ -55,6 +55,10 @@ import com.example.engine.RivalPersonality
 import com.example.engine.START_X
 import com.example.engine.START_Y
 import com.example.engine.ChallengeKind
+import com.example.engine.DailyContractBoardState
+import com.example.engine.DailyContractEngine
+import com.example.engine.DailyContractKind
+import com.example.engine.DailyContractPrefs
 import com.example.engine.GoldenRiftEvent
 import com.example.engine.OverclockChain
 import com.example.engine.PhaseUpPrefs
@@ -284,6 +288,7 @@ data class GameUiState(
     val ultraHdFxEnabled: Boolean = true,
     val highContrastMode: Boolean = false,
     val selectedRelic: TacticalRelic = TacticalRelic.NONE,
+    val dailyContracts: DailyContractBoardState = DailyContractEngine.generateForDate(todayUtcSeed()),
     val toastMessage: String? = null
 )
 
@@ -369,7 +374,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 ultraHdFxEnabled = GraphicsQualityPrefs.isUltraHdEnabled(application),
                 highContrastMode = PhaseUpPrefs.isHighContrastEnabled(application),
-                selectedRelic = PhaseUpPrefs.getEquippedRelic(application)
+                selectedRelic = PhaseUpPrefs.getEquippedRelic(application),
+                dailyContracts = DailyContractPrefs.loadForDate(application, todayUtcSeed())
             )
         }
         viewModelScope.launch {
@@ -3109,6 +3115,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
         }
+        recordRunForDailyContracts(race, isWin = true)
 
         viewModelScope.launch {
             repository.saveGhostTrailIfFaster(race.seed, race.myTrail)
@@ -3233,11 +3240,78 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
         }
+        recordRunForDailyContracts(lr, isWin = false)
         if (!lr.isPractice) {
             viewModelScope.launch {
                 repository.updateProfile { it.copy(streak = 0) }
             }
         }
+    }
+
+    private fun recordRunForDailyContracts(race: LiveRaceState, isWin: Boolean) {
+        val today = todayUtcSeed()
+        val currentBoard = if (_uiState.value.dailyContracts.dateKey == today) {
+            _uiState.value.dailyContracts
+        } else {
+            DailyContractPrefs.loadForDate(getApplication(), today)
+        }
+        val deltas = mapOf(
+            DailyContractKind.PRECISION_CRITS to race.totalCritsLanded,
+            DailyContractKind.SHORTCUT_BREACHES to race.shortcutsCarved,
+            DailyContractKind.WALLS_BROKEN to race.brokenCount,
+            DailyContractKind.BEACONS_SYNCED to race.playerCheckpointsCleared.size,
+            DailyContractKind.GEMS_COLLECTED to race.gemsCollected,
+            DailyContractKind.RACE_VICTORIES to if (isWin) 1 else 0
+        )
+        val prevDone = currentBoard.completedCount
+        val updated = DailyContractEngine.applyProgress(currentBoard, deltas)
+        DailyContractPrefs.save(getApplication(), updated)
+        _uiState.update { it.copy(dailyContracts = updated) }
+        if (updated.completedCount > prevDone) {
+            showToast("📋 Daily Contract Ready to Claim! (${updated.completedCount}/3)")
+        }
+    }
+
+    fun claimDailyContract(contractId: String) {
+        val today = todayUtcSeed()
+        val board = if (_uiState.value.dailyContracts.dateKey == today) {
+            _uiState.value.dailyContracts
+        } else {
+            DailyContractPrefs.loadForDate(getApplication(), today)
+        }
+        val (updated, gems) = DailyContractEngine.claimContract(board, contractId)
+        if (gems <= 0) return
+        DailyContractPrefs.save(getApplication(), updated)
+        _uiState.update { it.copy(dailyContracts = updated) }
+        fx.playAbilityUnlock()
+        viewModelScope.launch {
+            repository.updateProfile { it.copy(gems = it.gems + gems) }
+        }
+        showToast("💎 Daily Contract Claimed! +$gems Gems")
+    }
+
+    fun claimDailyContractJackpot() {
+        val today = todayUtcSeed()
+        val board = if (_uiState.value.dailyContracts.dateKey == today) {
+            _uiState.value.dailyContracts
+        } else {
+            DailyContractPrefs.loadForDate(getApplication(), today)
+        }
+        val (updated, gems) = DailyContractEngine.claimAllClearJackpot(board)
+        if (gems <= 0) return
+        DailyContractPrefs.save(getApplication(), updated)
+        _uiState.update { it.copy(dailyContracts = updated) }
+        fx.playWin()
+        viewModelScope.launch {
+            repository.updateProfile { it.copy(gems = it.gems + gems) }
+        }
+        showToast("🏆 ALL DAILY CONTRACTS CLEARED! +$gems 💎 Jackpot!")
+    }
+
+    fun playRankedSeed(seed: String) {
+        val clean = seed.trim().ifBlank { todayUtcSeed() }
+        _uiState.update { it.copy(seedInput = clean) }
+        startRace(practice = false)
     }
 
     // --- Real Google Play Billing Monetization Packs ---
