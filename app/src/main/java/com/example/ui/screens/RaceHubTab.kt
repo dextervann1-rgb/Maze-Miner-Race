@@ -65,6 +65,12 @@ import com.example.engine.CampaignLevel
 import com.example.engine.Difficulty
 import com.example.engine.MazeGenerator
 import com.example.engine.MinerAbility
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.draw.clip
+import com.example.engine.ActiveLiveOpsEventState
+import com.example.engine.LiveOpsEventEngine
 import com.example.engine.RivalPersonality
 import com.example.engine.TacticalRelic
 import com.example.i18n.AppStrings
@@ -90,6 +96,11 @@ fun RaceHubTab(
     selectedBiomeOverride: Biome?,
     selectedRelic: TacticalRelic = TacticalRelic.NONE,
     totalWins: Int = 0,
+    liveOpsEvent: ActiveLiveOpsEventState = ActiveLiveOpsEventState(
+        weekKey = LiveOpsEventEngine.currentWeekKey(),
+        event = LiveOpsEventEngine.eventForWeekKey(LiveOpsEventEngine.currentWeekKey())
+    ),
+    savedCustomMazesCount: Int = 0,
     campaignProgress: List<CampaignProgressEntity>,
     onSeedChange: (String) -> Unit,
     onTodaySeed: () -> Unit,
@@ -101,6 +112,9 @@ fun RaceHubTab(
     onQuickPlayBoard: (BoardArchetype) -> Unit,
     onPlayRanked: () -> Unit,
     onPlayPractice: () -> Unit,
+    onPlayLiveOpsEvent: () -> Unit = {},
+    onClaimLiveOpsMilestone: () -> Unit = {},
+    onOpenMazeStudio: () -> Unit = {},
     onStartCampaignLevel: (CampaignLevel) -> Unit
 ) {
     val activeSeed = seedInput.trim().ifEmpty { "2026-11-18" }
@@ -150,6 +164,175 @@ fun RaceHubTab(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
+                }
+            }
+        }
+
+        // Rotating Weekly / Weekend Blitz Live-Ops Event Card
+        item {
+            val ev = liveOpsEvent.event
+            val progressFrac = (liveOpsEvent.winsCompleted.toFloat() / ev.milestoneTargetWins.toFloat()).coerceIn(0f, 1f)
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = ObsidianCard,
+                border = BorderStroke(1.3.dp, ForgedGold.copy(alpha = 0.72f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("race_live_ops_event_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "🔥 LIVE EVENT • ${liveOpsEvent.weekKey}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                                color = ForgedGold
+                            )
+                            Text(
+                                text = ev.title,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                color = TextPrimary
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = EmeraldGem.copy(alpha = 0.18f),
+                            border = BorderStroke(1.dp, EmeraldGem)
+                        ) {
+                            Text(
+                                text = ev.badge,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                                color = EmeraldGem,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "${ev.subtitle} • ${ev.biome.wireName} ${ev.archetype.size}×${ev.archetype.size} vs ${ev.rival.wireName}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Milestone: ${liveOpsEvent.winsCompleted.coerceAtMost(ev.milestoneTargetWins)}/${ev.milestoneTargetWins} Event Wins",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = CrystalCyan
+                            )
+                            Text(
+                                text = if (liveOpsEvent.milestoneClaimed) "✓ CLAIMED" else "+${ev.milestoneRewardGems} 💎",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = if (liveOpsEvent.milestoneClaimed) EmeraldGem else ForgedGold
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { progressFrac },
+                            color = if (liveOpsEvent.canClaimMilestone) EmeraldGem else ForgedGold,
+                            trackColor = ObsidianDeep,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onPlayLiveOpsEvent,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ForgedGold,
+                                contentColor = ObsidianDeep
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("race_play_live_event_button")
+                        ) {
+                            Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("PLAY EVENT BLITZ", fontWeight = FontWeight.ExtraBold)
+                        }
+                        if (liveOpsEvent.canClaimMilestone) {
+                            Button(
+                                onClick = onClaimLiveOpsMilestone,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = EmeraldGem,
+                                    contentColor = ObsidianDeep
+                                ),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("race_claim_live_event_button")
+                            ) {
+                                Icon(Icons.Filled.CardGiftcard, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("CLAIM", fontWeight = FontWeight.Black)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Visual Tile-Painter Maze Studio Builder Card
+        item {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = ObsidianCard,
+                border = BorderStroke(1.2.dp, CrystalCyan.copy(alpha = 0.55f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = "🎨 Maze Studio — 15×15 Level Creator",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = CrystalCyan
+                        )
+                        Text(
+                            text = "Paint walls, TNT chains, Lava, Beacons & Gems, Play-to-Verify, and share MMR1 codes (${savedCustomMazesCount} saved).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                    Button(
+                        onClick = onOpenMazeStudio,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CrystalCyan,
+                            contentColor = ObsidianDeep
+                        ),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("race_open_maze_studio_button")
+                    ) {
+                        Icon(Icons.Filled.Brush, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("BUILD", fontWeight = FontWeight.Black)
+                    }
                 }
             }
         }

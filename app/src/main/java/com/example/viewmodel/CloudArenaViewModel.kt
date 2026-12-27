@@ -204,6 +204,31 @@ class CloudArenaViewModel(
         }
     }
 
+    fun quickMatchPvp(
+        seed: String,
+        biome: Biome,
+        boardSize: Int,
+        difficulty: Difficulty
+    ) {
+        val openRooms = (openPvpRoomsState.value as? CloudUiState.Success)?.data.orEmpty()
+        val candidate = openRooms.firstOrNull { room ->
+            room.hostUid != currentUserId && room.parsedStatus() == com.example.cloud.PvpRoomStatus.WAITING
+        }
+        if (candidate != null) {
+            _statusMessage.value = "⚡ Quick-Match found ${candidate.hostName} (${candidate.roomCode})!"
+            joinPvpRoom(candidate)
+        } else {
+            val quickSeed = if (seed.isNotBlank()) seed else "qm-${biome.wireName.lowercase()}-${System.currentTimeMillis() % 9000 + 1000}"
+            hostPvpRoom(
+                seed = quickSeed,
+                biome = biome,
+                boardSize = boardSize,
+                difficulty = difficulty
+            )
+            _statusMessage.value = "🌐 Quick-Match open! Waiting for the next challenger to auto-join..."
+        }
+    }
+
     fun hostPvpRoom(
         seed: String,
         biome: Biome,

@@ -67,10 +67,15 @@ import com.example.cloud.CommunityMazeSeed
 import com.example.cloud.DailyRankedGhostEntry
 import com.example.cloud.PvpMatchRoom
 import com.example.cloud.PvpRoomStatus
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.draw.clip
 import com.example.engine.Biome
 import com.example.engine.BoardArchetype
 import com.example.engine.Difficulty
 import com.example.engine.LiveBalanceConfig
+import com.example.engine.SeasonalEloEngine
 import com.example.ui.theme.CrystalCyan
 import com.example.ui.theme.EmeraldGem
 import com.example.ui.theme.ForgedGold
@@ -104,6 +109,7 @@ fun CloudHubTab(
     currentSeedInput: String,
     totalCampaignStars: Int,
     highestAbyssalFloor: Int,
+    totalWins: Int = 0,
     cloudProfileState: CloudUiState<CloudProfileSave?>,
     openPvpRoomsState: CloudUiState<List<PvpMatchRoom>>,
     communitySeedsState: CloudUiState<List<CommunityMazeSeed>>,
@@ -114,6 +120,7 @@ fun CloudHubTab(
     isSyncing: Boolean,
     onSyncNow: () -> Unit,
     onSignOut: () -> Unit,
+    onQuickMatchPvp: (String, Biome, Int, Difficulty) -> Unit = { _, _, _, _ -> },
     onHostPvpRoom: (String, Biome, Int, Difficulty) -> Unit,
     onJoinPvpRoom: (PvpMatchRoom) -> Unit,
     onJoinPvpByCode: (String) -> Unit,
@@ -124,7 +131,8 @@ fun CloudHubTab(
     onPublishSeed: (String, String, Biome, Int, Difficulty, Boolean, () -> Unit) -> Unit,
     onPlayCommunitySeed: (CommunityMazeSeed) -> Unit,
     onUpvoteCommunitySeed: (CommunityMazeSeed) -> Unit,
-    onDeleteCommunitySeed: (CommunityMazeSeed) -> Unit
+    onDeleteCommunitySeed: (CommunityMazeSeed) -> Unit,
+    onOpenMazeStudio: () -> Unit = {}
 ) {
     val context = LocalContext.current
 
@@ -396,6 +404,100 @@ fun CloudHubTab(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        // 1B. Seasonal Competitive ELO League Standing Card
+        item {
+            val eloSummary = remember(
+                cloudProfile?.pvpWins,
+                cloudProfile?.pvpMatches,
+                totalWins,
+                totalCampaignStars,
+                highestAbyssalFloor
+            ) {
+                SeasonalEloEngine.computeRating(
+                    pvpWins = (cloudProfile?.pvpWins ?: 0L).toInt(),
+                    pvpMatches = (cloudProfile?.pvpMatches ?: 0L).toInt(),
+                    totalWins = totalWins,
+                    campaignStars = totalCampaignStars,
+                    highestAbyssalFloor = highestAbyssalFloor
+                )
+            }
+            val leagueAccent = Color(eloSummary.league.accentHex)
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = ObsidianCard,
+                border = BorderStroke(1.2.dp, leagueAccent.copy(alpha = 0.65f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("cloud_seasonal_elo_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(15.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.EmojiEvents,
+                                contentDescription = null,
+                                tint = leagueAccent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "${eloSummary.league.title} • ${eloSummary.rating} ELO",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                    color = leagueAccent
+                                )
+                                Text(
+                                    text = "${eloSummary.seasonName} • Reward: ${eloSummary.league.seasonRewardText}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = leagueAccent.copy(alpha = 0.18f),
+                            border = BorderStroke(1.dp, leagueAccent)
+                        ) {
+                            Text(
+                                text = eloSummary.league.badge,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                                color = leagueAccent,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    LinearProgressIndicator(
+                        progress = { eloSummary.progressToNext },
+                        color = leagueAccent,
+                        trackColor = ObsidianDeep,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                    )
+                    Text(
+                        text = if (eloSummary.nextLeague != null) {
+                            "Next Tier: ${eloSummary.nextLeague.title} (${eloSummary.nextLeague.minElo} ELO) • Win PvP, Campaign & Abyssal Floors to climb"
+                        } else {
+                            "APEX GRANDMASTER ACHIEVED — Top Competitive Tier!"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted
+                    )
                 }
             }
         }
@@ -813,30 +915,50 @@ fun CloudHubTab(
                             color = CrystalCyan
                         )
                         Text(
-                            text = "Host a real-time head-to-head braided labyrinth room (${selectedBiome.wireName} • ${selectedArchetype.size}×${selectedArchetype.size}) or enter a friend's room code.",
+                            text = "Jump into 1-tap Auto Quick-Match (joins an open challenger or opens a public room instantly), host a custom room (${selectedBiome.wireName} • ${selectedArchetype.size}×${selectedArchetype.size}), or enter a friend's room code.",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
                         Button(
                             onClick = {
-                                val roomSeed = "pvp-${selectedBiome.wireName.lowercase()}-${System.currentTimeMillis() % 9000 + 1000}"
-                                onHostPvpRoom(roomSeed, selectedBiome, selectedArchetype.size, selectedDifficulty)
+                                val quickSeed = "qm-${selectedBiome.wireName.lowercase()}-${System.currentTimeMillis() % 9000 + 1000}"
+                                onQuickMatchPvp(quickSeed, selectedBiome, selectedArchetype.size, selectedDifficulty)
                             },
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = CrystalCyan,
+                                containerColor = ForgedGold,
                                 contentColor = ObsidianDeep
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(50.dp)
-                                .testTag("pvp_host_room_button")
+                                .height(52.dp)
+                                .testTag("pvp_quick_match_button")
                         ) {
-                            Icon(Icons.Filled.Groups, contentDescription = null)
+                            Icon(Icons.Filled.Bolt, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "HOST LIVE PVP ROOM (${selectedArchetype.size}×${selectedArchetype.size})",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold)
+                                text = "⚡ 1-TAP AUTO QUICK-MATCH PVP",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black)
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val roomSeed = "pvp-${selectedBiome.wireName.lowercase()}-${System.currentTimeMillis() % 9000 + 1000}"
+                                onHostPvpRoom(roomSeed, selectedBiome, selectedArchetype.size, selectedDifficulty)
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.2.dp, CrystalCyan.copy(alpha = 0.7f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("pvp_host_room_button")
+                        ) {
+                            Icon(Icons.Filled.Groups, contentDescription = null, tint = CrystalCyan)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "HOST PRIVATE PVP ROOM (${selectedArchetype.size}×${selectedArchetype.size})",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                color = CrystalCyan
                             )
                         }
 
@@ -968,6 +1090,48 @@ fun CloudHubTab(
                 }
             }
         } else {
+            // VISUAL TILE-PAINTER MAZE STUDIO LAUNCHER CARD
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = ObsidianCard,
+                    border = BorderStroke(1.2.dp, CrystalCyan.copy(alpha = 0.65f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "🎨 VISUAL MAZE STUDIO (15×15 LEVEL CREATOR)",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            color = CrystalCyan
+                        )
+                        Text(
+                            text = "Paint custom TNT chains, Lava hazards, Relay Beacons, and Finish Portals tile-by-tile, play-to-verify your map, and share MMR1:... level codes with friends.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        Button(
+                            onClick = onOpenMazeStudio,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = CrystalCyan,
+                                contentColor = ObsidianDeep
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("cloud_open_maze_studio_button")
+                        ) {
+                            Icon(Icons.Filled.Brush, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("OPEN MAZE STUDIO BUILDER", fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+                }
+            }
+
             // COMMUNITY MAZE SEEDS PUBLISHER
             item {
                 Surface(

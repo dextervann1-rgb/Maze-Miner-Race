@@ -66,6 +66,7 @@ import com.example.data.totalUpgradeLevels
 import com.example.engine.CampaignCatalog
 import com.example.engine.DeveloperRatingAudit
 import com.example.engine.ENGINE_VERSION
+import com.example.engine.LaunchTelemetrySnapshot
 import com.example.engine.MinerAbility
 import com.example.engine.MinerRank
 import com.example.i18n.AppLanguage
@@ -100,6 +101,7 @@ fun SettingsHubTab(
     onToggleUltraHdFx: () -> Unit = {},
     highContrastMode: Boolean = false,
     onToggleHighContrast: () -> Unit = {},
+    telemetry: LaunchTelemetrySnapshot = LaunchTelemetrySnapshot(),
     onDeleteAccountOrResetData: () -> Unit = {},
     onTestServer: (String) -> Unit,
     onOpenTutorial: () -> Unit
@@ -712,6 +714,72 @@ fun SettingsHubTab(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(strings.tutorial, color = ForgedGold, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+
+        // Privacy-First On-Device Performance & Funnel Telemetry Card
+        item {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = ObsidianCard,
+                border = BorderStroke(1.dp, EmeraldGem.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_local_telemetry_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "On-Device Funnel & Performance",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = EmeraldGem
+                            )
+                            Text(
+                                text = "100% local private counters — cleared when you reset data",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextMuted
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = CrystalCyan.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, CrystalCyan.copy(alpha = 0.5f))
+                        ) {
+                            Text(
+                                text = "ART AOT",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                                color = CrystalCyan,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CareerStatBox("Sessions", "${telemetry.sessionsStarted}", CrystalCyan, Modifier.weight(1f))
+                        CareerStatBox("Win Rate", "${telemetry.winRatePercent}%", EmeraldGem, Modifier.weight(1f))
+                        CareerStatBox("Crits", "${telemetry.totalCritsLanded}", ForgedGold, Modifier.weight(1f))
+                        CareerStatBox("Boss Dodge", "${telemetry.bossDodgesLanded}", TextPrimary, Modifier.weight(1f))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CareerStatBox("Races", "${telemetry.racesStarted}", TextPrimary, Modifier.weight(1f))
+                        CareerStatBox("Studio Maps", "${telemetry.customMazesPlayed}", CrystalCyan, Modifier.weight(1f))
+                        CareerStatBox("Event Wins", "${telemetry.liveOpsWins}", ForgedGold, Modifier.weight(1f))
+                        CareerStatBox("PvP Runs", "${telemetry.pvpMatchesPlayed}", EmeraldGem, Modifier.weight(1f))
+                    }
+                }
             }
         }
 

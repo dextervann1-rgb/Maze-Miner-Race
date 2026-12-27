@@ -18,6 +18,7 @@ import com.example.i18n.AppStrings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -901,4 +902,155 @@ class MazeMinerEngineTest {
         assertEquals("Exactly one non-consumable Founder bundle expected", 1, nonConsumables.size)
         assertTrue(nonConsumables.first().unlocksFounderAura)
     }
+
+    @Test
+    fun actBossSignaturesMapAllSixBossLevelsWithEscalatingRewards() {
+        val bossLevels = listOf(5, 10, 15, 20, 26, 32)
+        val signatures = bossLevels.map { levelId ->
+            val sig = com.example.engine.ActBossSignature.forLevelId(levelId)
+            assertNotNull("Boss level $levelId must map to a signature Act Boss", sig)
+            sig!!
+        }
+        assertEquals(6, signatures.toSet().size)
+        assertNull("Non-boss level 1 must return null", com.example.engine.ActBossSignature.forLevelId(1))
+        assertNull("Null level must return null", com.example.engine.ActBossSignature.forLevelId(null))
+        for (i in 1 until signatures.size) {
+            assertTrue(
+                "Boss dodge reward should scale up from Act ${i} to Act ${i + 1}",
+                signatures[i].dodgeRewardScore >= signatures[i - 1].dodgeRewardScore
+            )
+            assertTrue(
+                "Boss cooldown should tighten or stay equal from Act ${i} to Act ${i + 1}",
+                signatures[i].cooldownTicks <= signatures[i - 1].cooldownTicks
+            )
+        }
+    }
+
+    @Test
+    fun seasonalEloEngineComputesBoundedMonotonicLeagues() {
+        val fresh = com.example.engine.SeasonalEloEngine.computeRating(
+            pvpWins = 0,
+            pvpMatches = 0,
+            totalWins = 0,
+            campaignStars = 0,
+            highestAbyssalFloor = 0
+        )
+        assertEquals(1000, fresh.rating)
+        assertEquals(com.example.engine.CompetitiveLeague.COPPER_DIGGER, fresh.league)
+        assertEquals(com.example.engine.CompetitiveLeague.IRON_STRIKER, fresh.nextLeague)
+
+        val mid = com.example.engine.SeasonalEloEngine.computeRating(
+            pvpWins = 8,
+            pvpMatches = 10,
+            totalWins = 25,
+            campaignStars = 48,
+            highestAbyssalFloor = 6
+        )
+        assertTrue("Mid-tier ELO (${mid.rating}) should beat base 1000", mid.rating > 1400)
+        assertTrue(mid.progressToNext in 0f..1f)
+
+        val apex = com.example.engine.SeasonalEloEngine.computeRating(
+            pvpWins = 50,
+            pvpMatches = 52,
+            totalWins = 100,
+            campaignStars = 96,
+            highestAbyssalFloor = 25
+        )
+        assertEquals(com.example.engine.CompetitiveLeague.APEX_GRANDMASTER, apex.league)
+        assertNull("Apex Grandmaster has no higher league", apex.nextLeague)
+        assertTrue("ELO must stay clamped <= 3200", apex.rating <= 3200)
+
+        val floor = com.example.engine.SeasonalEloEngine.computeRating(
+            pvpWins = 0,
+            pvpMatches = 40,
+            totalWins = 0,
+            campaignStars = 0,
+            highestAbyssalFloor = 0
+        )
+        assertEquals("ELO floor must clamp at 800", 800, floor.rating)
+    }
+
+    @Test
+    fun liveOpsEventEngineRotatesDeterministicallyAndGatesMilestones() {
+        val seen = (1..4).map { w ->
+            com.example.engine.LiveOpsEventEngine.eventForWeekKey("2026-W%02d".format(w))
+        }
+        assertEquals("4 consecutive weeks should cycle all 4 Live-Ops events", 4, seen.toSet().size)
+        assertEquals(
+            seen[0],
+            com.example.engine.LiveOpsEventEngine.eventForWeekKey("2026-W05")
+        )
+
+        val ev = seen[0]
+        val state = com.example.engine.ActiveLiveOpsEventState(
+            weekKey = "2026-W01",
+            event = ev,
+            winsCompleted = ev.milestoneTargetWins - 1,
+            milestoneClaimed = false
+        )
+        assertFalse(state.canClaimMilestone)
+        assertTrue(state.eventSeed.startsWith("event-2026-W01-"))
+
+        val ready = state.copy(winsCompleted = ev.milestoneTargetWins)
+        assertTrue(ready.canClaimMilestone)
+        assertFalse(ready.copy(milestoneClaimed = true).canClaimMilestone)
+    }
+
+    @Test
+    fun cosmeticWardrobeGrantsFounderExclusivesWithoutPayToWin() {
+        val wardrobe = com.example.engine.CosmeticWardrobeState()
+        assertTrue(wardrobe.isSkinOwned(com.example.engine.MinerSkin.FORGED_PROSPECTOR, founderOwned = false))
+        assertFalse(wardrobe.isSkinOwned(com.example.engine.MinerSkin.SOLAR_VALKYRIE, founderOwned = false))
+        assertTrue(wardrobe.isSkinOwned(com.example.engine.MinerSkin.SOLAR_VALKYRIE, founderOwned = true))
+        assertTrue(wardrobe.isSkinOwned(com.example.engine.MinerSkin.VOID_ARCHITECT, founderOwned = true))
+        assertFalse(wardrobe.isSkinOwned(com.example.engine.MinerSkin.CRYO_VANGUARD, founderOwned = true))
+        assertTrue(wardrobe.isTrailOwned(com.example.engine.PickaxeTrail.SPARK_GOLD))
+        assertFalse(wardrobe.isTrailOwned(com.example.engine.PickaxeTrail.VOID_NOVA))
+    }
+
+    @Test
+    fun mazeStudioEngineValidatesPaintsBuildsAndRoundTripsShareCode() {
+        val starter = com.example.engine.MazeStudioEngine.createStarterBlueprint("Test Arena", Biome.VOLCANO)
+        val initialValidation = com.example.engine.MazeStudioEngine.validate(starter)
+        assertTrue("Starter studio blueprint must be valid: ${initialValidation.summary}", initialValidation.isValid)
+        assertTrue(initialValidation.hasFinish)
+        assertTrue(initialValidation.beaconCount >= 2)
+
+        // Painting on outer border (0,0) or start spawn (1,1) must be ignored to keep board legal
+        val protectedBorder = com.example.engine.MazeStudioEngine.paintCell(starter, 0, 0, com.example.engine.StudioBrush.FLOOR)
+        assertEquals(starter.tiles, protectedBorder.tiles)
+        val protectedSpawn = com.example.engine.MazeStudioEngine.paintCell(starter, 1, 1, com.example.engine.StudioBrush.LAVA)
+        assertEquals(starter.tiles, protectedSpawn.tiles)
+
+        // Painting a custom TNT + Lava + Crystal tile modifies the blueprint and clears verifiedByCreator
+        val customized = starter
+            .let { com.example.engine.MazeStudioEngine.paintCell(it, 5, 5, com.example.engine.StudioBrush.TNT) }
+            .let { com.example.engine.MazeStudioEngine.paintCell(it, 6, 5, com.example.engine.StudioBrush.LAVA) }
+            .let { com.example.engine.MazeStudioEngine.paintCell(it, 7, 5, com.example.engine.StudioBrush.CRYSTAL) }
+            .copy(verifiedByCreator = true)
+        assertTrue(com.example.engine.MazeStudioEngine.validate(customized).isValid)
+
+        // Removing finish portal must fail validation
+        val noFinish = com.example.engine.MazeStudioEngine.paintCell(customized, 13, 13, com.example.engine.StudioBrush.FLOOR)
+        val invalidReport = com.example.engine.MazeStudioEngine.validate(noFinish)
+        assertFalse("Blueprint without Finish Portal must fail validation", invalidReport.isValid)
+
+        // Encode & decode round-trip must preserve exact tiles, biome, title, and verifiedByCreator flag
+        val code = com.example.engine.MazeStudioEngine.encodeShareCode(customized)
+        assertTrue("Share code must start with MMR1:", code.startsWith("MMR1:"))
+        val decoded = com.example.engine.MazeStudioEngine.decodeShareCode(code)
+        assertNotNull("Valid MMR1 code must decode", decoded)
+        assertEquals(customized.title, decoded!!.title)
+        assertEquals(customized.biome, decoded.biome)
+        assertEquals(customized.verifiedByCreator, decoded.verifiedByCreator)
+        assertEquals(customized.tiles, decoded.tiles)
+
+        // Build playable MazeState & verify custom TNT, Crystal, and Lava puddle exist
+        val (playableMaze, lavaPuddles) = com.example.engine.MazeStudioEngine.toPlayableMaze(decoded)
+        assertEquals(15, playableMaze.boardSize)
+        assertEquals(BlockSpecial.EXPLOSIVE, playableMaze.blocks["5,5"]?.special)
+        assertEquals(com.example.engine.BlockKind.CRYSTAL, playableMaze.blocks["7,5"]?.kind)
+        assertTrue("Custom lava tile at (6,5) must appear in lavaPuddles", "6,5" in lavaPuddles)
+    }
 }
+

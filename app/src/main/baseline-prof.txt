@@ -1,0 +1,20 @@
+# Maze Miner Race — Production ART Baseline Profile
+# Pre-compiles cold-start Activity, Compose runtime, 3D Canvas renderer, and Game Engine hot paths
+HSPLcom/example/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/example/viewmodel/GameViewModel;-><init>(Landroid/app/Application;)V
+HSPLcom/example/viewmodel/GameViewModel;->tryMove(II)V
+HSPLcom/example/viewmodel/GameViewModel;->mineTarget(Lcom/example/engine/GridPos;)V
+HSPLcom/example/viewmodel/GameViewModel;->onBoardCellTapped(II)V
+HSPLcom/example/ui/components/MazeCanvasKt;->MazeCanvas(**)V
+HSPLcom/example/ui/components/DynamicFx3DRenderer;->**(**)**
+HSPLcom/example/ui/screens/LaunchScreenKt;->LaunchScreen(**)V
+HSPLcom/example/ui/screens/GamePlayScreenKt;->GamePlayScreen(**)V
+HSPLcom/example/ui/screens/HubScreenKt;->HubScreen(**)V
+HSPLcom/example/engine/MazeGenerator;->**(**)**
+HSPLcom/example/engine/TacticalAiEngine;->**(**)**
+HSPLcom/example/engine/ReplaySimulator;->**(**)**
+HSPLcom/example/audio/SoundFxEngine;->**(**)**
+Lcom/example/**;
+Landroidx/compose/runtime/**;
+Landroidx/compose/ui/graphics/**;
+HSPLandroidx/compose/foundation/CanvasKt;->**(**)**

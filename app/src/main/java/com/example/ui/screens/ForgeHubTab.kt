@@ -51,7 +51,18 @@ import com.example.data.CampaignProgressEntity
 import com.example.data.PlayerProfileEntity
 import com.example.data.hasAchievement
 import com.example.data.totalUpgradeLevels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import com.example.engine.AchievementId
+import com.example.engine.CosmeticWardrobeState
+import com.example.engine.MinerSkin
+import com.example.engine.PickaxeTrail
 import com.example.engine.UpgradeType
 import com.example.i18n.AppStrings
 import com.example.i18n.LocalizedStrings
@@ -74,9 +85,12 @@ fun ForgeHubTab(
     campaignProgress: List<CampaignProgressEntity>,
     liveRace: LiveRaceState?,
     billingState: BillingUiState,
+    wardrobe: CosmeticWardrobeState = CosmeticWardrobeState(),
     onBuyUpgrade: (UpgradeType) -> Unit,
     onBuyStorePack: (StorePackSpec) -> Unit,
     onRestorePurchases: () -> Unit = {},
+    onSelectSkin: (MinerSkin) -> Unit = {},
+    onSelectTrail: (PickaxeTrail) -> Unit = {},
     onOpenDailyChest: () -> Unit,
     onClaimSkillVault: () -> Unit,
     onClaimQuests: () -> Unit
@@ -251,6 +265,205 @@ fun ForgeHubTab(
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = TextSecondary
                         )
+                    }
+                }
+            }
+        }
+
+        // Zero Pay-to-Win Cosmetic Wardrobe (6 Miner Skins & 5 Pickaxe Swing Trails)
+        item {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = ObsidianCard,
+                border = BorderStroke(1.2.dp, CrystalCyan.copy(alpha = 0.55f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("forge_cosmetic_wardrobe_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Filled.Palette,
+                                contentDescription = null,
+                                tint = CrystalCyan,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "Cosmetic Wardrobe (Zero Pay-to-Win)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = CrystalCyan
+                                )
+                                Text(
+                                    text = "Custom 3D miner armor & pickaxe slash FX • Founder Pack unlocks 2 Apex skins",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextMuted
+                                )
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "MINER SKINS",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = ForgedGold
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(MinerSkin.entries) { skin ->
+                            val owned = wardrobe.isSkinOwned(skin, profile.founderPackOwned)
+                            val equipped = wardrobe.equippedSkin == skin
+                            val canAfford = profile.gems >= skin.gemCost
+                            Surface(
+                                onClick = { onSelectSkin(skin) },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (equipped) ForgedGold.copy(alpha = 0.16f) else ObsidianDeep,
+                                border = BorderStroke(
+                                    if (equipped) 1.6.dp else 1.dp,
+                                    if (equipped) ForgedGold else if (owned) EmeraldGem.copy(alpha = 0.5f) else ObsidianBorder
+                                ),
+                                modifier = Modifier
+                                    .width(154.dp)
+                                    .testTag("skin_${skin.name.lowercase()}")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(26.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    Brush.linearGradient(
+                                                        listOf(Color(skin.helmetLightHex), Color(skin.helmetMidHex), Color(skin.armorHex))
+                                                    )
+                                                )
+                                        )
+                                        Text(
+                                            text = when {
+                                                equipped -> "EQUIPPED"
+                                                owned && skin.freeForFounder && profile.founderPackOwned -> "FOUNDER"
+                                                owned -> "EQUIP"
+                                                else -> "${skin.gemCost} 💎"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                                            color = when {
+                                                equipped -> ForgedGold
+                                                owned -> EmeraldGem
+                                                canAfford -> CrystalCyan
+                                                else -> TextMuted
+                                            }
+                                        )
+                                    }
+                                    Text(
+                                        text = skin.title,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = skin.subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextMuted,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "PICKAXE SWING & DASH TRAILS",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = CrystalCyan
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(PickaxeTrail.entries) { trail ->
+                            val owned = wardrobe.isTrailOwned(trail)
+                            val equipped = wardrobe.equippedTrail == trail
+                            val canAfford = profile.gems >= trail.gemCost
+                            Surface(
+                                onClick = { onSelectTrail(trail) },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (equipped) CrystalCyan.copy(alpha = 0.16f) else ObsidianDeep,
+                                border = BorderStroke(
+                                    if (equipped) 1.6.dp else 1.dp,
+                                    if (equipped) CrystalCyan else if (owned) EmeraldGem.copy(alpha = 0.5f) else ObsidianBorder
+                                ),
+                                modifier = Modifier
+                                    .width(148.dp)
+                                    .testTag("trail_${trail.name.lowercase()}")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(34.dp)
+                                                .height(10.dp)
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        listOf(Color(trail.primaryHex), Color(trail.secondaryHex))
+                                                    )
+                                                )
+                                        )
+                                        Text(
+                                            text = when {
+                                                equipped -> "ACTIVE"
+                                                owned -> "EQUIP"
+                                                else -> "${trail.gemCost} 💎"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                                            color = when {
+                                                equipped -> CrystalCyan
+                                                owned -> EmeraldGem
+                                                canAfford -> ForgedGold
+                                                else -> TextMuted
+                                            }
+                                        )
+                                    }
+                                    Text(
+                                        text = trail.title,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = trail.subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextMuted,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

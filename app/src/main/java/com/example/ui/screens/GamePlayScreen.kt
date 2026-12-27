@@ -134,6 +134,8 @@ fun GamePlayScreen(
     onToggleUltraHdFx: () -> Unit = {},
     highContrastMode: Boolean = false,
     onToggleHighContrast: () -> Unit = {},
+    equippedSkin: com.example.engine.MinerSkin = com.example.engine.MinerSkin.FORGED_PROSPECTOR,
+    equippedTrail: com.example.engine.PickaxeTrail = com.example.engine.PickaxeTrail.SPARK_GOLD,
     onCellTapped: (Int, Int) -> Unit,
     onMove: (Int, Int) -> Unit,
     onMineTarget: () -> Unit,
@@ -217,6 +219,8 @@ fun GamePlayScreen(
             founderAura = profile.founderPackOwned,
             ultraHdFx = ultraHdFx,
             highContrastMode = highContrastMode,
+            equippedSkin = equippedSkin,
+            equippedTrail = equippedTrail,
             onCellTapped = onCellTapped,
             onSwipeDirection = onMove,
             onToggleFullMap = onToggleFullMap,
@@ -703,8 +707,9 @@ fun GamePlayScreen(
                         .fillMaxWidth()
                         .testTag("hud_boss_pulse_warning")
                 ) {
+                    val bossAbilityTitle = (race.bossAbilityLabel ?: "BOSS SEISMIC PULSE").uppercase()
                     Text(
-                        text = "⚠️ BOSS SEISMIC PULSE IN ${race.bossPulseTicksLeft}s — STEP CLEAR TO DODGE (+75 & +10% ULTRA)",
+                        text = "⚠️ $bossAbilityTitle IN ${race.bossPulseTicksLeft}s — DODGE FOR BONUS & +ULTRA!",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                         color = Color.White,
                         maxLines = 1,

@@ -73,6 +73,7 @@ import com.example.ui.screens.HowToPlayGuideOverlay
 import com.example.ui.screens.HubScreen
 import com.example.ui.screens.LanguageSelectorOverlay
 import com.example.ui.screens.LaunchScreen
+import com.example.ui.screens.MazeStudioScreen
 import com.example.ui.theme.ForgedGold
 import com.example.ui.theme.MazeMinerTheme
 import com.example.ui.theme.ObsidianCard
@@ -597,6 +598,8 @@ private fun MazeMinerRoot(
                             onToggleUltraHdFx = viewModel::toggleUltraHdFx,
                             highContrastMode = uiState.highContrastMode,
                             onToggleHighContrast = viewModel::toggleHighContrastMode,
+                            equippedSkin = uiState.wardrobe.equippedSkin,
+                            equippedTrail = uiState.wardrobe.equippedTrail,
                             onPlayAgain = viewModel::replayCurrentRace,
                             onRaceTheirGhost = viewModel::raceTheirGhost,
                             onNextRace = viewModel::startNextRace,
@@ -616,6 +619,16 @@ private fun MazeMinerRoot(
                         viewModel.returnToLaunch()
                     }
                 }
+
+                AppScreen.STUDIO -> MazeStudioScreen(
+                    initialBlueprint = uiState.studioBlueprint,
+                    savedMazes = uiState.savedCustomMazes,
+                    onBlueprintChange = viewModel::updateStudioBlueprint,
+                    onSaveMaze = viewModel::saveStudioBlueprint,
+                    onPlayCustomMaze = viewModel::startCustomStudioMaze,
+                    onImportCode = viewModel::importStudioCode,
+                    onClose = viewModel::closeMazeStudio
+                )
 
                 AppScreen.HUB -> HubScreen(
                     uiState = uiState,
@@ -637,10 +650,15 @@ private fun MazeMinerRoot(
                     onQuickPlayBoard = viewModel::startBoardQuickPlay,
                     onPlayRanked = { viewModel.startRace(practice = false) },
                     onPlayPractice = { viewModel.startRace(practice = true) },
+                    onPlayLiveOpsEvent = viewModel::startLiveOpsEventRace,
+                    onClaimLiveOpsMilestone = viewModel::claimLiveOpsMilestone,
+                    onOpenMazeStudio = viewModel::openMazeStudio,
                     onStartCampaignLevel = viewModel::startCampaignLevel,
                     onBuyUpgrade = viewModel::buyUpgrade,
                     onBuyStorePack = { pack -> viewModel.launchPackPurchase(activity, pack) },
                     onRestorePurchases = viewModel::restoreStorePurchases,
+                    onSelectSkin = viewModel::unlockOrEquipSkin,
+                    onSelectTrail = viewModel::unlockOrEquipTrail,
                     onOpenDailyChest = viewModel::openDailyChest,
                     onClaimSkillVault = viewModel::claimDailySkillVault,
                     onClaimQuests = viewModel::claimDailyQuests,
@@ -728,6 +746,9 @@ private fun MazeMinerRoot(
                             cloudViewModel?.leaveActivePvpRoom()
                             signOutFromGoogle(context = context, scope = scope)
                         }
+                    },
+                    onQuickMatchPvp = { seed, biome, size, diff ->
+                        cloudViewModel?.quickMatchPvp(seed, biome, size, diff)
                     },
                     onHostPvpRoom = { seed, biome, size, diff ->
                         cloudViewModel?.hostPvpRoom(seed, biome, size, diff)

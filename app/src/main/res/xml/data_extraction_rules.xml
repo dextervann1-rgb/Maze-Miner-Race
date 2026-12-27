@@ -1,14 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Production Data Extraction rules (API 31+): strict allowlist for cloud backup and device transfer; auth/review/ephemeral prefs are excluded automatically. -->
+<!-- Production Data Extraction rules (API 31+): strict allowlist for cloud backup and device transfer. -->
 <data-extraction-rules>
     <cloud-backup>
         <include domain="database" path="maze_miner_race_v12.db" />
         <include domain="sharedpref" path="maze_miner_phase_up_prefs.xml" />
         <include domain="sharedpref" path="maze_miner_graphics_prefs.xml" />
+        <include domain="sharedpref" path="maze_miner_next_level_prefs.xml" />
+        <include domain="sharedpref" path="maze_miner_studio_vault.xml" />
     </cloud-backup>
     <device-transfer>
         <include domain="database" path="maze_miner_race_v12.db" />
         <include domain="sharedpref" path="maze_miner_phase_up_prefs.xml" />
         <include domain="sharedpref" path="maze_miner_graphics_prefs.xml" />
+        <include domain="sharedpref" path="maze_miner_next_level_prefs.xml" />
+        <include domain="sharedpref" path="maze_miner_studio_vault.xml" />
     </device-transfer>
 </data-extraction-rules>

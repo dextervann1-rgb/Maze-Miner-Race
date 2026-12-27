@@ -73,6 +73,8 @@ import com.example.engine.BoardArchetype
 import com.example.engine.CampaignLevel
 import com.example.engine.Difficulty
 import com.example.engine.LiveBalanceConfig
+import com.example.engine.MinerSkin
+import com.example.engine.PickaxeTrail
 import com.example.engine.RivalPersonality
 import com.example.engine.TacticalRelic
 import com.example.engine.UpgradeType
@@ -111,10 +113,15 @@ fun HubScreen(
     onQuickPlayBoard: (BoardArchetype) -> Unit,
     onPlayRanked: () -> Unit,
     onPlayPractice: () -> Unit,
+    onPlayLiveOpsEvent: () -> Unit = {},
+    onClaimLiveOpsMilestone: () -> Unit = {},
+    onOpenMazeStudio: () -> Unit = {},
     onStartCampaignLevel: (CampaignLevel) -> Unit,
     onBuyUpgrade: (UpgradeType) -> Unit,
     onBuyStorePack: (StorePackSpec) -> Unit,
     onRestorePurchases: () -> Unit = {},
+    onSelectSkin: (MinerSkin) -> Unit = {},
+    onSelectTrail: (PickaxeTrail) -> Unit = {},
     onOpenDailyChest: () -> Unit,
     onClaimSkillVault: () -> Unit,
     onClaimQuests: () -> Unit,
@@ -150,6 +157,7 @@ fun HubScreen(
     isCloudSyncing: Boolean,
     onSyncCloudNow: () -> Unit,
     onSignOut: () -> Unit,
+    onQuickMatchPvp: (String, Biome, Int, Difficulty) -> Unit = { _, _, _, _ -> },
     onHostPvpRoom: (String, Biome, Int, Difficulty) -> Unit,
     onJoinPvpRoom: (PvpMatchRoom) -> Unit,
     onJoinPvpByCode: (String) -> Unit,
@@ -273,6 +281,8 @@ fun HubScreen(
                                 selectedBiomeOverride = uiState.selectedBiomeOverride,
                                 selectedRelic = uiState.selectedRelic,
                                 totalWins = profile.totalWins,
+                                liveOpsEvent = uiState.liveOpsEvent,
+                                savedCustomMazesCount = uiState.savedCustomMazes.size,
                                 campaignProgress = campaignProgress,
                                 onSeedChange = onSeedChange,
                                 onTodaySeed = onTodaySeed,
@@ -284,6 +294,9 @@ fun HubScreen(
                                 onQuickPlayBoard = onQuickPlayBoard,
                                 onPlayRanked = onPlayRanked,
                                 onPlayPractice = onPlayPractice,
+                                onPlayLiveOpsEvent = onPlayLiveOpsEvent,
+                                onClaimLiveOpsMilestone = onClaimLiveOpsMilestone,
+                                onOpenMazeStudio = onOpenMazeStudio,
                                 onStartCampaignLevel = onStartCampaignLevel
                             )
                             HubTab.CLOUD -> CloudHubTab(
@@ -298,6 +311,7 @@ fun HubScreen(
                                 currentSeedInput = uiState.seedInput,
                                 totalCampaignStars = campaignProgress.sumOf { it.stars },
                                 highestAbyssalFloor = profile.highestAbyssalFloor,
+                                totalWins = profile.totalWins,
                                 cloudProfileState = cloudProfileState,
                                 openPvpRoomsState = openPvpRoomsState,
                                 communitySeedsState = communitySeedsState,
@@ -308,6 +322,7 @@ fun HubScreen(
                                 isSyncing = isCloudSyncing,
                                 onSyncNow = onSyncCloudNow,
                                 onSignOut = onSignOut,
+                                onQuickMatchPvp = onQuickMatchPvp,
                                 onHostPvpRoom = onHostPvpRoom,
                                 onJoinPvpRoom = onJoinPvpRoom,
                                 onJoinPvpByCode = onJoinPvpByCode,
@@ -318,7 +333,8 @@ fun HubScreen(
                                 onPublishSeed = onPublishCommunitySeed,
                                 onPlayCommunitySeed = onPlayCommunitySeed,
                                 onUpvoteCommunitySeed = onUpvoteCommunitySeed,
-                                onDeleteCommunitySeed = onDeleteCommunitySeed
+                                onDeleteCommunitySeed = onDeleteCommunitySeed,
+                                onOpenMazeStudio = onOpenMazeStudio
                             )
                             HubTab.FORGE -> ForgeHubTab(
                                 strings = strings,
@@ -326,9 +342,12 @@ fun HubScreen(
                                 campaignProgress = campaignProgress,
                                 liveRace = uiState.liveRace,
                                 billingState = billingState,
+                                wardrobe = uiState.wardrobe,
                                 onBuyUpgrade = onBuyUpgrade,
                                 onBuyStorePack = onBuyStorePack,
                                 onRestorePurchases = onRestorePurchases,
+                                onSelectSkin = onSelectSkin,
+                                onSelectTrail = onSelectTrail,
                                 onOpenDailyChest = onOpenDailyChest,
                                 onClaimSkillVault = onClaimSkillVault,
                                 onClaimQuests = onClaimQuests
@@ -364,6 +383,7 @@ fun HubScreen(
                                 onToggleUltraHdFx = onToggleUltraHdFx,
                                 highContrastMode = highContrastMode,
                                 onToggleHighContrast = onToggleHighContrast,
+                                telemetry = uiState.telemetry,
                                 onDeleteAccountOrResetData = onDeleteAccountOrResetData,
                                 onTestServer = onTestServer,
                                 onOpenTutorial = onOpenTutorial

@@ -98,7 +98,8 @@ import kotlin.math.min
 enum class AppScreen {
     LAUNCH,
     PLAYING,
-    HUB
+    HUB,
+    STUDIO
 }
 
 enum class HubTab {
@@ -236,8 +237,11 @@ data class LiveRaceState(
     val wasCloseLoss: Boolean = false,
     val bossPulseTarget: GridPos? = null,
     val bossPulseTicksLeft: Int = 0,
+    val bossAbilityLabel: String? = null,
     val activeRelic: TacticalRelic = TacticalRelic.NONE,
-    val relicFracturesTriggered: Int = 0
+    val relicFracturesTriggered: Int = 0,
+    val liveOpsEventType: com.example.engine.LiveOpsEventType? = null,
+    val customStudioBlueprintId: String? = null
 ) {
     val remainingPlayerCheckpoints: List<GridPos>
         get() = checkpoints.filter { it.key !in playerCheckpointsCleared }
@@ -289,6 +293,14 @@ data class GameUiState(
     val highContrastMode: Boolean = false,
     val selectedRelic: TacticalRelic = TacticalRelic.NONE,
     val dailyContracts: DailyContractBoardState = DailyContractEngine.generateForDate(todayUtcSeed()),
+    val wardrobe: com.example.engine.CosmeticWardrobeState = com.example.engine.CosmeticWardrobeState(),
+    val liveOpsEvent: com.example.engine.ActiveLiveOpsEventState = com.example.engine.ActiveLiveOpsEventState(
+        weekKey = com.example.engine.LiveOpsEventEngine.currentWeekKey(),
+        event = com.example.engine.LiveOpsEventEngine.eventForWeekKey(com.example.engine.LiveOpsEventEngine.currentWeekKey())
+    ),
+    val studioBlueprint: com.example.engine.CustomMazeBlueprint = com.example.engine.MazeStudioEngine.createStarterBlueprint(),
+    val savedCustomMazes: List<com.example.engine.CustomMazeBlueprint> = emptyList(),
+    val telemetry: com.example.engine.LaunchTelemetrySnapshot = com.example.engine.LaunchTelemetrySnapshot(),
     val toastMessage: String? = null
 )
 
@@ -370,12 +382,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         billingManager.startConnection()
+        val tel = com.example.engine.NextLevelPrefs.recordTelemetryDelta(application, sessions = 1)
+        val savedCustom = com.example.engine.MazeStudioEngine.loadSavedMazes(application)
         _uiState.update {
             it.copy(
                 ultraHdFxEnabled = GraphicsQualityPrefs.isUltraHdEnabled(application),
                 highContrastMode = PhaseUpPrefs.isHighContrastEnabled(application),
                 selectedRelic = PhaseUpPrefs.getEquippedRelic(application),
-                dailyContracts = DailyContractPrefs.loadForDate(application, todayUtcSeed())
+                dailyContracts = DailyContractPrefs.loadForDate(application, todayUtcSeed()),
+                wardrobe = com.example.engine.NextLevelPrefs.loadWardrobe(application),
+                liveOpsEvent = com.example.engine.NextLevelPrefs.loadLiveOpsEvent(application),
+                savedCustomMazes = savedCustom,
+                telemetry = tel
             )
         }
         viewModelScope.launch {
@@ -889,14 +907,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         abyssalGemMultiplier: Float = 1f,
         abyssalParTimerOverride: Int? = null,
         overclocked: Boolean = false,
-        overclockTier: Int = if (overclocked) 1 else 0
+        overclockTier: Int = if (overclocked) 1 else 0,
+        customMazeOverride: Pair<com.example.engine.MazeState, Set<String>>? = null,
+        liveOpsEventType: com.example.engine.LiveOpsEventType? = null,
+        customStudioBlueprintId: String? = null
     ) {
         stopRaceLoops()
         val prof = profile.value
-        // Daily Ranked 21x21 stays strictly canonical at (19,19) for 0-tolerance SHA-256 verification;
-        // Expedition Campaign & Quick-Play/Practice boards build strategic braided labyrinths with
-        // multi-quadrant Relay Beacons and unpredictable far finish portals!
-        val generated = MazeGenerator.genMaze(
+        val generated = customMazeOverride?.first ?: MazeGenerator.genMaze(
             seed = seed,
             boardSize = boardSize,
             randomEndpoint = isPractice,
@@ -917,17 +935,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         raceStartElapsedMs = System.currentTimeMillis()
         remoteSession = null
 
-        val traps = if (biome == Biome.RUINS) {
+        val traps = if (customMazeOverride == null && biome == Biome.RUINS) {
             MazeGenerator.generateRuinsTraps(seed, generated.maze, generated.boardSize) - finishPos.key - checkpointKeys
         } else {
             emptySet()
         }
-        val lavaPuddles = if (isPractice && biome == Biome.VOLCANO) {
+        val lavaPuddles = if (customMazeOverride != null) {
+            customMazeOverride.second - finishPos.key - "1,1" - checkpointKeys
+        } else if (isPractice && biome == Biome.VOLCANO) {
             MazeGenerator.generateVolcanoLavaPuddles(seed, generated.maze, generated.boardSize) - finishPos.key - "1,1" - checkpointKeys
         } else {
             emptySet()
         }
-        val sandDrifts = if (isPractice && biome == Biome.DESERT) {
+        val sandDrifts = if (customMazeOverride == null && isPractice && biome == Biome.DESERT) {
             MazeGenerator.generateDesertSandDrifts(seed, generated.maze, generated.boardSize) - finishPos.key - "1,1" - checkpointKeys
         } else {
             emptySet()
@@ -1065,14 +1085,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             rivalTargetPos = generated.checkpoints.firstOrNull() ?: finishPos,
             rivalTrail = listOf(GridPos(START_X, START_Y)),
             lanternLevel = if (isPractice) prof.lanternLevel else 0,
-            activeRelic = activeRelic
+            activeRelic = activeRelic,
+            liveOpsEventType = liveOpsEventType,
+            customStudioBlueprintId = customStudioBlueprintId
+        )
+
+        val updatedTel = com.example.engine.NextLevelPrefs.recordTelemetryDelta(
+            getApplication(),
+            races = 1,
+            customMazes = if (customStudioBlueprintId != null) 1 else 0,
+            pvpMatches = if (pvpRoomId != null) 1 else 0
         )
 
         _uiState.update {
             it.copy(
                 screen = AppScreen.PLAYING,
-                seedInput = if (campaignLevel == null && abyssalFloor == null) seed else it.seedInput,
-                liveRace = live
+                seedInput = if (campaignLevel == null && abyssalFloor == null && liveOpsEventType == null && customStudioBlueprintId == null) seed else it.seedInput,
+                liveRace = live,
+                telemetry = updatedTel
             )
         }
 
@@ -1440,64 +1470,116 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Act Boss Telegraphed 3D Seismic Shockwave Pulse (Levels 5, 10, 15, 20, 26, 32)
+        // 6 Distinct Signature Act Boss Arena Powers (Levels 5, 10, 15, 20, 26, 32)
         var nextBossTarget = lr.bossPulseTarget
         var nextBossTicks = lr.bossPulseTicksLeft
+        var nextBossAbility = lr.bossAbilityLabel
         var nextScore = lr.score
         var nextUltraCharge = lr.ultraCharge
         var bossAdjustedTimer = nextTimer
-        val isBossStage = lr.isPractice && lr.campaignLevelId?.let { CampaignCatalog.byId(it)?.isBossStage == true } == true
-        if (isBossStage) {
+        var nextLava = lr.lavaPuddles
+        var nextSand = lr.sandDrifts
+        var nextTraps = lr.traps
+        val bossSig = if (lr.isPractice) com.example.engine.ActBossSignature.forLevelId(lr.campaignLevelId) else null
+        if (bossSig != null) {
             if (nextBossTarget != null && nextBossTicks > 0) {
                 nextBossTicks -= 1
                 if (nextBossTicks == 0) {
                     val impact = nextBossTarget
                     val distFromImpact = abs(lr.playerPos.x - impact.x) + abs(lr.playerPos.y - impact.y)
                     val pan = DynamicFx3DMath.computeStereoPan(impact.x, lr.playerPos.x)
+                    val safeTile = impact != lr.playerPos && impact != lr.finishPos &&
+                        lr.checkpoints.none { it == impact }
+
                     when {
                         distFromImpact > 1 -> {
-                            nextScore += 75
-                            nextUltraCharge = (nextUltraCharge + 10).coerceAtMost(100)
-                            eventPopups.add(nextPopup(lr.playerPos.x, lr.playerPos.y, "💨 PULSE DODGED! +75", isPositive = true))
+                            nextScore += bossSig.dodgeRewardScore
+                            nextUltraCharge = (nextUltraCharge + bossSig.dodgeUltraGain).coerceAtMost(100)
+                            if (bossSig == com.example.engine.ActBossSignature.CRYO_SENTINEL) {
+                                nextStamina = min(lr.activeRelic.maxStaminaCap, nextStamina + 20.0)
+                            }
+                            eventPopups.add(
+                                nextPopup(lr.playerPos.x, lr.playerPos.y, "💨 ${bossSig.abilityName.uppercase()} DODGED! +${bossSig.dodgeRewardScore}", isPositive = true)
+                            )
                             fx.playChainFlowSurge(4)
+                            val telAfterDodge = com.example.engine.NextLevelPrefs.recordTelemetryDelta(getApplication(), bossDodges = 1)
+                            _uiState.update { it.copy(telemetry = telAfterDodge) }
                         }
                         lr.activePower == PowerupType.SHIELD || profile.value.shieldLevel >= 2 -> {
-                            nextScore += 50
+                            nextScore += 60
                             nextUltraCharge = (nextUltraCharge + 15).coerceAtMost(100)
-                            eventPopups.add(nextPopup(lr.playerPos.x, lr.playerPos.y, "🛡️ DEFLECTED! +50", isPositive = true))
+                            eventPopups.add(nextPopup(lr.playerPos.x, lr.playerPos.y, "🛡️ DEFLECTED! +60", isPositive = true))
                             fx.playPrecisionCrit(2, pan = pan)
                         }
                         else -> {
                             bossAdjustedTimer = max(1, bossAdjustedTimer - 2)
                             fx.playExplosion(pan = pan)
-                            eventPopups.add(nextPopup(impact.x, impact.y, "💥 BOSS PULSE -2s!", isPositive = false))
-                            if (impact != lr.playerPos && impact != lr.finishPos &&
-                                lr.checkpoints.none { it == impact } &&
-                                !nextBlocks.containsKey(impact.key)
-                            ) {
-                                val mutableBlocks = nextBlocks.toMutableMap()
-                                mutableBlocks[impact.key] = BlockState(
-                                    kind = BlockKind.DIRT,
-                                    hp = 1,
-                                    max = 1,
-                                    special = null
-                                )
-                                nextBlocks = mutableBlocks
-                            }
+                            eventPopups.add(nextPopup(impact.x, impact.y, "💥 ${bossSig.abilityName.uppercase()} -2s!", isPositive = false))
                         }
                     }
+
+                    // Apply each Act Boss's distinct arena-reshaping signature hazard!
+                    when (bossSig) {
+                        com.example.engine.ActBossSignature.EMBER_WARDEN -> {
+                            if (safeTile && !nextBlocks.containsKey(impact.key)) {
+                                nextBlocks = nextBlocks + (impact.key to BlockState(BlockKind.DIRT, hp = 1, max = 1, special = BlockSpecial.EXPLOSIVE))
+                            }
+                        }
+                        com.example.engine.ActBossSignature.CALDERA_TITAN -> {
+                            if (safeTile && !nextBlocks.containsKey(impact.key)) {
+                                nextLava = nextLava + impact.key
+                            }
+                        }
+                        com.example.engine.ActBossSignature.CRYO_SENTINEL -> {
+                            if (safeTile && !nextBlocks.containsKey(impact.key)) {
+                                nextBlocks = nextBlocks + (impact.key to BlockState(BlockKind.STONE, hp = 1, max = 1, special = BlockSpecial.ICE))
+                            }
+                        }
+                        com.example.engine.ActBossSignature.SANDSTORM_COLOSSUS -> {
+                            if (safeTile && !nextBlocks.containsKey(impact.key)) {
+                                nextSand = nextSand + impact.key
+                            }
+                        }
+                        com.example.engine.ActBossSignature.RELIC_WARDEN -> {
+                            if (safeTile && !nextBlocks.containsKey(impact.key)) {
+                                nextTraps = nextTraps + impact.key
+                            }
+                        }
+                        com.example.engine.ActBossSignature.VOID_ARCHITECT -> {
+                            val mutableBlocks = nextBlocks.toMutableMap()
+                            val nearbyWalls = mutableBlocks.entries.filter { (k, b) ->
+                                val parts = k.split(",")
+                                if (parts.size != 2) false
+                                else {
+                                    val bx = parts[0].toIntOrNull() ?: 0
+                                    val by = parts[1].toIntOrNull() ?: 0
+                                    bx in 1 until lr.boardSize - 1 && by in 1 until lr.boardSize - 1 &&
+                                        abs(bx - impact.x) + abs(by - impact.y) in 1..3 &&
+                                        b.hp > 1 && b.special == null
+                                }
+                            }.take(2)
+                            nearbyWalls.forEach { (k, b) -> mutableBlocks[k] = b.copy(hp = 1) }
+                            if (safeTile && !mutableBlocks.containsKey(impact.key)) {
+                                mutableBlocks[impact.key] = BlockState(BlockKind.CRYSTAL, hp = 1, max = 1)
+                            }
+                            nextBlocks = mutableBlocks
+                        }
+                    }
+
                     nextBossTarget = null
+                    nextBossAbility = null
                 }
-            } else if (nextTick > 0 && nextTick % 14 == 0) {
+            } else if (nextTick > 0 && nextTick % bossSig.cooldownTicks == 0) {
                 val tx = (lr.playerPos.x + lr.facingDir.x).coerceIn(1, lr.boardSize - 2)
                 val ty = (lr.playerPos.y + lr.facingDir.y).coerceIn(1, lr.boardSize - 2)
                 val targetPos = GridPos(tx, ty)
                 nextBossTarget = targetPos
                 nextBossTicks = 3
+                nextBossAbility = "${bossSig.bossName}: ${bossSig.abilityName}"
                 val pan = DynamicFx3DMath.computeStereoPan(tx, lr.playerPos.x)
                 fx.playBossSeismicWarning(pan = pan)
-                eventPopups.add(nextPopup(tx, ty, "⚠️ BOSS PULSE (3s)!", isPositive = false))
-                showToast("⚠️ BOSS SEISMIC PULSE incoming! Step clear in 3s to dodge for +75 & +10% ULTRA!")
+                eventPopups.add(nextPopup(tx, ty, "⚠️ ${bossSig.abilityName.uppercase()} (3s)!", isPositive = false))
+                showToast(bossSig.warningBanner)
             }
         }
 
@@ -1516,9 +1598,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             feverRemainingSec = nextFeverSec,
             overdriveActive = nextOverdrive,
             blocks = nextBlocks,
+            lavaPuddles = nextLava,
+            sandDrifts = nextSand,
+            traps = nextTraps,
             activeGoldenRift = nextRift,
             bossPulseTarget = nextBossTarget,
             bossPulseTicksLeft = nextBossTicks,
+            bossAbilityLabel = nextBossAbility,
             popups = if (eventPopups.isEmpty()) lr.popups else (lr.popups + eventPopups).takeLast(10)
         )
         syncSoundtrackContext(updated, pausedOverride = false)
@@ -3084,7 +3170,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val harvesterMult = 1.0 + (prof.harvesterLevel * 0.20)
         val founderMult = if (prof.founderPackOwned) 1.15 else 1.0
         val streakMult = 1.0 + (prof.streak.coerceAtMost(5) * 0.10)
-        val modeMult = if (race.abyssalFloor != null || race.isOverclocked) race.abyssalGemMultiplier.toDouble() else 1.0
+        val modeMult = when {
+            race.liveOpsEventType != null -> race.liveOpsEventType.gemMultiplier.toDouble()
+            race.abyssalFloor != null || race.isOverclocked -> race.abyssalGemMultiplier.toDouble()
+            else -> 1.0
+        }
         val relicGemMult = if (race.isPractice) 1.0 + race.activeRelic.gemMultiplierBonus.toDouble() else 1.0
         val gauntletBonus = if (race.isGauntlet && !prof.gauntletCompleted) 50 else 0
         val walletGemsEarned = ceil(baseWalletGems * harvesterMult * founderMult * streakMult * modeMult * relicGemMult).toInt() +
@@ -3103,6 +3193,30 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             walletGemsEarned = walletGemsEarned
         )
 
+        val updatedTelemetry = com.example.engine.NextLevelPrefs.recordTelemetryDelta(
+            getApplication(),
+            wins = 1,
+            crits = race.totalCritsLanded,
+            eventWins = if (race.liveOpsEventType != null) 1 else 0
+        )
+
+        var nextEventState = _uiState.value.liveOpsEvent
+        if (race.liveOpsEventType != null && race.liveOpsEventType == nextEventState.event) {
+            nextEventState = nextEventState.copy(winsCompleted = nextEventState.winsCompleted + 1)
+            com.example.engine.NextLevelPrefs.saveLiveOpsEvent(getApplication(), nextEventState)
+        }
+
+        // Play-to-Verify: winning your own Custom Studio Maze stamps it Creator Verified!
+        var nextSavedCustom = _uiState.value.savedCustomMazes
+        var nextStudioBp = _uiState.value.studioBlueprint
+        if (race.customStudioBlueprintId != null) {
+            if (nextStudioBp.id == race.customStudioBlueprintId) {
+                nextStudioBp = nextStudioBp.copy(verifiedByCreator = true)
+                nextSavedCustom = com.example.engine.MazeStudioEngine.saveMaze(getApplication(), nextStudioBp)
+                showToast("✓ Custom Arena '${nextStudioBp.title}' Creator Verified! Ready to share MMR1 code!")
+            }
+        }
+
         _uiState.update {
             it.copy(
                 liveRace = race.copy(
@@ -3113,7 +3227,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     abyssalCumulativeScore = nextAbyssalCumulative,
                     abyssalFingerprint = abyssalFp,
                     lastBreakdown = breakdown
-                )
+                ),
+                liveOpsEvent = nextEventState,
+                studioBlueprint = nextStudioBp,
+                savedCustomMazes = nextSavedCustom,
+                telemetry = updatedTelemetry
             )
         }
         recordRunForDailyContracts(race, isWin = true)
@@ -3514,16 +3632,158 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         showToast("⚡ Equipped ${relic.title} (${relic.badge})")
     }
 
+    fun openMazeStudio() {
+        stopRaceLoops()
+        fx.stopSoundtrack()
+        _uiState.update { it.copy(screen = AppScreen.STUDIO) }
+    }
+
+    fun closeMazeStudio() {
+        _uiState.update { it.copy(screen = AppScreen.HUB) }
+    }
+
+    fun updateStudioBlueprint(blueprint: com.example.engine.CustomMazeBlueprint) {
+        _uiState.update { it.copy(studioBlueprint = blueprint) }
+    }
+
+    fun saveStudioBlueprint(blueprint: com.example.engine.CustomMazeBlueprint) {
+        val saved = com.example.engine.MazeStudioEngine.saveMaze(getApplication(), blueprint)
+        _uiState.update { it.copy(studioBlueprint = blueprint, savedCustomMazes = saved) }
+        showToast("💾 Saved '${blueprint.title}' to Maze Studio Vault!")
+    }
+
+    fun importStudioCode(code: String): com.example.engine.CustomMazeBlueprint? {
+        val parsed = com.example.engine.MazeStudioEngine.decodeShareCode(code) ?: return null
+        val saved = com.example.engine.MazeStudioEngine.saveMaze(getApplication(), parsed)
+        _uiState.update { it.copy(studioBlueprint = parsed, savedCustomMazes = saved) }
+        showToast("📥 Loaded Custom Arena '${parsed.title}'!")
+        return parsed
+    }
+
+    fun startCustomStudioMaze(blueprint: com.example.engine.CustomMazeBlueprint) {
+        val report = com.example.engine.MazeStudioEngine.validate(blueprint)
+        if (!report.isValid) {
+            showToast("⚠️ ${report.summary}")
+            return
+        }
+        val playable = com.example.engine.MazeStudioEngine.toPlayableMaze(blueprint)
+        launchBoardSession(
+            seed = "studio-${blueprint.id.takeLast(8)}",
+            difficulty = blueprint.difficulty,
+            modifier = Modifier.NORMAL,
+            biome = blueprint.biome,
+            rival = _uiState.value.selectedRival,
+            isPractice = true,
+            boardSize = blueprint.boardSize,
+            campaignLevel = null,
+            customMazeOverride = playable,
+            customStudioBlueprintId = blueprint.id
+        )
+        showToast("🎨 Racing Custom Arena: ${blueprint.title}!")
+    }
+
+    fun startLiveOpsEventRace() {
+        val evState = _uiState.value.liveOpsEvent
+        val ev = evState.event
+        launchBoardSession(
+            seed = evState.eventSeed,
+            difficulty = ev.difficulty,
+            modifier = ev.modifier,
+            biome = ev.biome,
+            rival = ev.rival,
+            isPractice = true,
+            boardSize = ev.archetype.size,
+            campaignLevel = null,
+            liveOpsEventType = ev
+        )
+        showToast("🔥 LIVE EVENT: ${ev.title} (${ev.badge})!")
+    }
+
+    fun claimLiveOpsMilestone() {
+        val cur = _uiState.value.liveOpsEvent
+        if (!cur.canClaimMilestone) return
+        val reward = cur.event.milestoneRewardGems
+        val updated = cur.copy(milestoneClaimed = true)
+        com.example.engine.NextLevelPrefs.saveLiveOpsEvent(getApplication(), updated)
+        _uiState.update { it.copy(liveOpsEvent = updated) }
+        fx.playAbilityUnlock()
+        viewModelScope.launch {
+            repository.updateProfile { it.copy(gems = it.gems + reward) }
+        }
+        showToast("🏆 ${cur.event.title} Milestone Claimed! +$reward 💎")
+    }
+
+    fun unlockOrEquipSkin(skin: com.example.engine.MinerSkin) {
+        val curWardrobe = _uiState.value.wardrobe
+        val prof = profile.value
+        if (curWardrobe.isSkinOwned(skin, prof.founderPackOwned)) {
+            val next = curWardrobe.copy(equippedSkin = skin)
+            com.example.engine.NextLevelPrefs.saveWardrobe(getApplication(), next)
+            _uiState.update { it.copy(wardrobe = next) }
+            showToast("✨ Equipped Miner Skin: ${skin.title}")
+            return
+        }
+        if (prof.gems < skin.gemCost) {
+            showToast("Need ${skin.gemCost} 💎 to unlock ${skin.title}.")
+            return
+        }
+        viewModelScope.launch {
+            repository.updateProfile { it.copy(gems = (it.gems - skin.gemCost).coerceAtLeast(0)) }
+            val next = curWardrobe.copy(
+                equippedSkin = skin,
+                ownedSkins = curWardrobe.ownedSkins + skin
+            )
+            com.example.engine.NextLevelPrefs.saveWardrobe(getApplication(), next)
+            _uiState.update { it.copy(wardrobe = next) }
+            fx.playForgeUpgrade(4)
+            showToast("🎨 Unlocked & Equipped ${skin.title}!")
+        }
+    }
+
+    fun unlockOrEquipTrail(trail: com.example.engine.PickaxeTrail) {
+        val curWardrobe = _uiState.value.wardrobe
+        val prof = profile.value
+        if (curWardrobe.isTrailOwned(trail)) {
+            val next = curWardrobe.copy(equippedTrail = trail)
+            com.example.engine.NextLevelPrefs.saveWardrobe(getApplication(), next)
+            _uiState.update { it.copy(wardrobe = next) }
+            showToast("⚡ Equipped Swing Trail: ${trail.title}")
+            return
+        }
+        if (prof.gems < trail.gemCost) {
+            showToast("Need ${trail.gemCost} 💎 to unlock ${trail.title}.")
+            return
+        }
+        viewModelScope.launch {
+            repository.updateProfile { it.copy(gems = (it.gems - trail.gemCost).coerceAtLeast(0)) }
+            val next = curWardrobe.copy(
+                equippedTrail = trail,
+                ownedTrails = curWardrobe.ownedTrails + trail
+            )
+            com.example.engine.NextLevelPrefs.saveWardrobe(getApplication(), next)
+            _uiState.update { it.copy(wardrobe = next) }
+            fx.playForgeUpgrade(3)
+            showToast("⚡ Unlocked & Equipped ${trail.title} Trail!")
+        }
+    }
+
     fun resetLocalProgress(onDone: () -> Unit = {}) {
         viewModelScope.launch {
             stopRaceLoops()
             fx.stopSoundtrack()
             repository.resetAllLocalData()
+            com.example.engine.NextLevelPrefs.clearAll(getApplication())
+            com.example.engine.MazeStudioEngine.clearSavedMazes(getApplication())
+            val freshEvent = com.example.engine.NextLevelPrefs.loadLiveOpsEvent(getApplication())
             _uiState.update {
                 it.copy(
                     screen = AppScreen.LAUNCH,
                     liveRace = null,
-                    lastVerifiedReceipt = null
+                    lastVerifiedReceipt = null,
+                    wardrobe = com.example.engine.CosmeticWardrobeState(),
+                    liveOpsEvent = freshEvent,
+                    savedCustomMazes = emptyList(),
+                    telemetry = com.example.engine.LaunchTelemetrySnapshot()
                 )
             }
             showToast("🧹 Local save data reset cleanly.")

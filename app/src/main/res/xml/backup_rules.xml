@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Production Auto Backup rules (API 24-30): strict allowlist preserving player Room DB and gameplay prefs; auth/review/ephemeral prefs are excluded automatically. -->
+<!-- Production Auto Backup rules (API 24-30): strict allowlist preserving player Room DB, cosmetics, custom mazes, and gameplay prefs. -->
 <full-backup-content>
     <include domain="database" path="maze_miner_race_v12.db" />
     <include domain="sharedpref" path="maze_miner_phase_up_prefs.xml" />
     <include domain="sharedpref" path="maze_miner_graphics_prefs.xml" />
+    <include domain="sharedpref" path="maze_miner_next_level_prefs.xml" />
+    <include domain="sharedpref" path="maze_miner_studio_vault.xml" />
 </full-backup-content>

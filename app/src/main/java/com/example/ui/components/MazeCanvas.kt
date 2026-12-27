@@ -113,14 +113,20 @@ fun MazeCanvas(
     founderAura: Boolean = false,
     ultraHdFx: Boolean = true,
     highContrastMode: Boolean = false,
+    equippedSkin: com.example.engine.MinerSkin = com.example.engine.MinerSkin.FORGED_PROSPECTOR,
+    equippedTrail: com.example.engine.PickaxeTrail = com.example.engine.PickaxeTrail.SPARK_GOLD,
     onCellTapped: (Int, Int) -> Unit,
     onSwipeDirection: (Int, Int) -> Unit,
     onToggleFullMap: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isFullMap = race.viewSize >= race.boardSize
-    val targetCamX = if (isFullMap) (race.boardSize - 1) / 2f else race.playerPos.x.toFloat()
-    val targetCamY = if (isFullMap) (race.boardSize - 1) / 2f else race.playerPos.y.toFloat()
+    // Velocity-lead camera framing looks slightly ahead in facing direction for studio arcade visibility
+    val camLead = if (isFullMap) 0f else 0.45f
+    val targetCamX = if (isFullMap) (race.boardSize - 1) / 2f
+    else (race.playerPos.x + race.facingDir.x * camLead).coerceIn(1f, (race.boardSize - 2).toFloat())
+    val targetCamY = if (isFullMap) (race.boardSize - 1) / 2f
+    else (race.playerPos.y + race.facingDir.y * camLead).coerceIn(1f, (race.boardSize - 2).toFloat())
 
     val camX by animateFloatAsState(
         targetValue = targetCamX,
@@ -207,14 +213,19 @@ fun MazeCanvas(
         label = "gauntlet_zoom"
     )
 
-    // Tactile mining debris, pickaxe swing & explosion shockwave pulse
+    // Tactile mining debris, pickaxe swing & explosion shockwave pulse (+ crit hitstop)
     val hitAnim = remember { Animatable(0f) }
+    var lastCritCount by remember(race.seed) { androidx.compose.runtime.mutableIntStateOf(0) }
     LaunchedEffect(race.hitPulseTick) {
         if (race.hitPulseTick > 0L) {
-            if (race.lastHitExploded) {
+            val landedCrit = race.totalCritsLanded > lastCritCount
+            lastCritCount = race.totalCritsLanded
+            if (race.lastHitExploded || landedCrit) {
                 frozenRivalX = rivalAnimX
                 frozenRivalY = rivalAnimY
-                juice.triggerChainDetonation(race.lastChainDepth.coerceAtLeast(1))
+                juice.triggerChainDetonation(
+                    if (race.lastHitExploded) race.lastChainDepth.coerceAtLeast(1) else 1
+                )
             }
             hitAnim.snapTo(1f)
             hitAnim.animateTo(
@@ -446,7 +457,7 @@ fun MazeCanvas(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(race.viewSize, race.playerPos, race.boardSize) {
+                .pointerInput(race.viewSize, race.playerPos, race.facingDir, race.boardSize) {
                     detectTapGestures { offset ->
                         val fullBoard = race.viewSize >= race.boardSize
                         val effectiveView = if (fullBoard) race.boardSize + 0.5f else race.viewSize.toFloat()
@@ -454,8 +465,11 @@ fun MazeCanvas(
                         if (cellPx <= 0f) return@detectTapGestures
                         val centerX = size.width / 2f
                         val centerY = size.height / 2f
-                        val tapCamX = if (fullBoard) (race.boardSize - 1) / 2f else race.playerPos.x.toFloat()
-                        val tapCamY = if (fullBoard) (race.boardSize - 1) / 2f else race.playerPos.y.toFloat()
+                        val tapLead = if (fullBoard) 0f else 0.45f
+                        val tapCamX = if (fullBoard) (race.boardSize - 1) / 2f
+                        else (race.playerPos.x + race.facingDir.x * tapLead).coerceIn(1f, (race.boardSize - 2).toFloat())
+                        val tapCamY = if (fullBoard) (race.boardSize - 1) / 2f
+                        else (race.playerPos.y + race.facingDir.y * tapLead).coerceIn(1f, (race.boardSize - 2).toFloat())
                         val gx = (tapCamX + (offset.x - centerX) / cellPx).roundToInt()
                         val gy = (tapCamY + (offset.y - centerY) / cellPx).roundToInt()
                         onCellTapped(gx, gy)
@@ -1449,12 +1463,58 @@ fun MazeCanvas(
                 }
             }
 
-            // Articulated Top-Down Miner Explorer Avatar
+            // Velocity Dash Afterimages & Pickaxe Swing Trail Arc (styled by equipped PickaxeTrail)
+            val trailPrimary = Color(equippedTrail.primaryHex)
+            val trailSecondary = Color(equippedTrail.secondaryHex)
+            val showAfterimages = surgeAnim.value > 0.05f || race.feverRemainingSec > 0 || race.activePower == PowerupType.SPEED
+            if (showAfterimages && recentTrail.size >= 2) {
+                val echoSteps = recentTrail.takeLast(4).dropLast(1)
+                echoSteps.forEachIndexed { idx, pos ->
+                    val alpha = ((idx + 1).toFloat() / (echoSteps.size + 1).toFloat()) * 0.42f
+                    val echoCenter = Offset(
+                        x = originX + (pos.x - camX) * cellSize,
+                        y = originY + (pos.y - camY) * cellSize
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(trailPrimary.copy(alpha = alpha), Color.Transparent),
+                            center = echoCenter,
+                            radius = cellSize * 0.42f
+                        ),
+                        radius = cellSize * 0.42f,
+                        center = echoCenter
+                    )
+                    drawCircle(
+                        color = trailSecondary.copy(alpha = alpha * 0.85f),
+                        radius = cellSize * 0.18f,
+                        center = echoCenter
+                    )
+                }
+            }
+            if (hitAnim.value > 0.06f) {
+                val swingR = cellSize * (0.48f + (1f - hitAnim.value) * 0.22f)
+                val degFacing = (facingAngle * 180f / PI.toFloat())
+                drawArc(
+                    brush = Brush.sweepGradient(
+                        colors = listOf(Color.Transparent, trailPrimary.copy(alpha = hitAnim.value * 0.9f), trailSecondary.copy(alpha = hitAnim.value)),
+                        center = playerCenter
+                    ),
+                    startAngle = degFacing - 68f,
+                    sweepAngle = 136f,
+                    useCenter = false,
+                    topLeft = Offset(playerCenter.x - swingR, playerCenter.y - swingR),
+                    size = Size(swingR * 2f, swingR * 2f),
+                    style = Stroke(width = cellSize * 0.11f * hitAnim.value, cap = StrokeCap.Round)
+                )
+            }
+
+            // Articulated Top-Down Miner Explorer Avatar (styled by equipped MinerSkin)
             drawPlayerMinerAvatar(
                 center = playerCenter,
                 cellSize = cellSize,
                 facingAngle = facingAngle,
-                overdrive = race.overdriveActive
+                overdrive = race.overdriveActive,
+                skin = equippedSkin
             )
 
             // 3D HD Volumetric Parallax God-Rays & Dynamic Speedlines
@@ -2757,8 +2817,15 @@ private fun DrawScope.drawPlayerMinerAvatar(
     center: Offset,
     cellSize: Float,
     facingAngle: Float,
-    overdrive: Boolean
+    overdrive: Boolean,
+    skin: com.example.engine.MinerSkin = com.example.engine.MinerSkin.FORGED_PROSPECTOR
 ) {
+    val helmetLight = Color(skin.helmetLightHex)
+    val helmetMid = Color(skin.helmetMidHex)
+    val helmetDark = Color(skin.helmetDarkHex)
+    val armorColor = if (overdrive) VolcanicOrange else Color(skin.armorHex)
+    val visorColor = Color(skin.visorHex)
+
     // Drop shadow
     drawCircle(
         color = Color.Black.copy(alpha = 0.45f),
@@ -2767,14 +2834,14 @@ private fun DrawScope.drawPlayerMinerAvatar(
     )
     // Explorer backpack / shoulder armor
     drawCircle(
-        color = if (overdrive) VolcanicOrange else Color(0xFF334155),
+        color = armorColor,
         radius = cellSize * 0.35f,
         center = center
     )
-    // Forged Golden Hard Hat
+    // Cosmetic Miner Helmet
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(Color(0xFFFEF08A), ForgedGold, Color(0xFFB45309)),
+            colors = listOf(helmetLight, helmetMid, helmetDark),
             center = Offset(center.x - cellSize * 0.08f, center.y - cellSize * 0.08f),
             radius = cellSize * 0.34f
         ),
@@ -2783,13 +2850,13 @@ private fun DrawScope.drawPlayerMinerAvatar(
     )
     // Helmet Ridge Crest
     drawLine(
-        color = Color(0xFFB45309),
+        color = helmetDark,
         start = Offset(center.x - cos(facingAngle) * cellSize * 0.22f, center.y - sin(facingAngle) * cellSize * 0.22f),
         end = Offset(center.x + cos(facingAngle) * cellSize * 0.18f, center.y + sin(facingAngle) * cellSize * 0.18f),
         strokeWidth = cellSize * 0.06f,
         cap = StrokeCap.Round
     )
-    // Forward-Facing Glowing Cyan Headlamp Lens
+    // Forward-Facing Glowing Headlamp Lens
     val lampPos = Offset(
         center.x + cos(facingAngle) * cellSize * 0.21f,
         center.y + sin(facingAngle) * cellSize * 0.21f
@@ -2800,7 +2867,7 @@ private fun DrawScope.drawPlayerMinerAvatar(
         center = lampPos
     )
     drawCircle(
-        color = CrystalCyan,
+        color = visorColor,
         radius = cellSize * 0.075f,
         center = lampPos
     )
