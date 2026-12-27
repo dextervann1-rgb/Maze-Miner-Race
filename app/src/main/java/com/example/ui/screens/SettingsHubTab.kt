@@ -811,7 +811,7 @@ fun SettingsHubTab(
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(
-                    text = "Maze Miner Race v$ENGINE_VERSION",
+                    text = "Maze Miner Race v${com.example.BuildConfig.VERSION_NAME} (Build ${com.example.BuildConfig.VERSION_CODE}) • Engine v$ENGINE_VERSION",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextSecondary,
                     textAlign = TextAlign.Center

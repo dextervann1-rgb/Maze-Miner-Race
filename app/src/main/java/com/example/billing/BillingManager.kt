@@ -98,6 +98,9 @@ class BillingManager(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val inFlightTokens = ConcurrentHashMap.newKeySet<String>()
+    @Volatile
+    private var reconnectAttempt = 0
+    private var reconnectJob: kotlinx.coroutines.Job? = null
 
     private val _state = MutableStateFlow(BillingUiState())
     val state: StateFlow<BillingUiState> = _state.asStateFlow()
@@ -117,6 +120,8 @@ class BillingManager(
         billingClient.startConnection(object : BillingClientStateListener {
             override fun onBillingSetupFinished(result: BillingResult) {
                 if (result.responseCode == BillingClient.BillingResponseCode.OK) {
+                    reconnectAttempt = 0
+                    reconnectJob?.cancel()
                     _state.update {
                         it.copy(
                             isBillingConnected = true,
@@ -124,7 +129,7 @@ class BillingManager(
                         )
                     }
                     queryCatalog()
-                    restoreOwnedPurchases()
+                    restorePurchases(userInitiated = false)
                 } else {
                     _state.update {
                         it.copy(
@@ -137,8 +142,22 @@ class BillingManager(
 
             override fun onBillingServiceDisconnected() {
                 _state.update { it.copy(isBillingConnected = false) }
+                scheduleReconnectWithBackoff()
             }
         })
+    }
+
+    private fun scheduleReconnectWithBackoff() {
+        if (reconnectAttempt >= 4) return
+        val delayMs = 1000L shl reconnectAttempt
+        reconnectAttempt++
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
+            kotlinx.coroutines.delay(delayMs)
+            if (!billingClient.isReady) {
+                startConnection()
+            }
+        }
     }
 
     private fun queryCatalog() {
@@ -169,20 +188,46 @@ class BillingManager(
         }
     }
 
-    private fun restoreOwnedPurchases() {
+    /**
+     * Queries owned in-app purchases from Google Play to fulfill pending payments and restore
+     * non-consumable entitlements (such as Founder's Master Bundle) across reinstalls/devices.
+     */
+    fun restorePurchases(userInitiated: Boolean = false) {
+        if (!billingClient.isReady) {
+            startConnection()
+            if (userInitiated) {
+                onBillingNotice("Reconnecting to Google Play Billing…")
+            }
+            return
+        }
         val params = QueryPurchasesParams.newBuilder()
             .setProductType(BillingClient.ProductType.INAPP)
             .build()
         billingClient.queryPurchasesAsync(params) { result, purchases ->
             if (result.responseCode == BillingClient.BillingResponseCode.OK) {
                 purchases.forEach { handlePurchase(it) }
+                if (userInitiated) {
+                    val msg = if (purchases.isEmpty()) {
+                        "No prior Play Store purchases found for this account."
+                    } else {
+                        "Synced ${purchases.size} Google Play purchase(s)."
+                    }
+                    onBillingNotice(msg)
+                }
+            } else if (userInitiated) {
+                onBillingNotice("Could not query Play Store purchases right now.")
             }
         }
     }
 
     fun launchPurchase(activity: Activity, pack: StorePackSpec) {
+        if (!billingClient.isReady) {
+            startConnection()
+            onBillingNotice("Connecting to Google Play Store… please tap again in a moment.")
+            return
+        }
         val details = _state.value.liveProducts[pack.productId]
-        if (!billingClient.isReady || details == null) {
+        if (details == null) {
             onBillingNotice(
                 "Play Store SKU '${pack.productId}' awaits Google Play Console activation on this device."
             )

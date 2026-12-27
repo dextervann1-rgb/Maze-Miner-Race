@@ -640,6 +640,7 @@ private fun MazeMinerRoot(
                     onStartCampaignLevel = viewModel::startCampaignLevel,
                     onBuyUpgrade = viewModel::buyUpgrade,
                     onBuyStorePack = { pack -> viewModel.launchPackPurchase(activity, pack) },
+                    onRestorePurchases = viewModel::restoreStorePurchases,
                     onOpenDailyChest = viewModel::openDailyChest,
                     onClaimSkillVault = viewModel::claimDailySkillVault,
                     onClaimQuests = viewModel::claimDailyQuests,

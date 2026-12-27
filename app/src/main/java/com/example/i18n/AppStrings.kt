@@ -279,7 +279,7 @@ object AppStrings {
         hapticsLabel = "Haptic Feedback",
         dpadLabel = "Show On-Screen D-Pad",
         remoteVerifierTitle = "Optional Remote Verifier Server",
-        remoteVerifierHint = "http://10.0.2.2:3001",
+        remoteVerifierHint = "https://verifier.mazeminerrace.com",
         testConnection = "Check /api/health",
         connected = "Connected",
         offlineLocalSqlite = "Local Canonical SQLite Active",

@@ -114,6 +114,7 @@ fun HubScreen(
     onStartCampaignLevel: (CampaignLevel) -> Unit,
     onBuyUpgrade: (UpgradeType) -> Unit,
     onBuyStorePack: (StorePackSpec) -> Unit,
+    onRestorePurchases: () -> Unit = {},
     onOpenDailyChest: () -> Unit,
     onClaimSkillVault: () -> Unit,
     onClaimQuests: () -> Unit,
@@ -327,6 +328,7 @@ fun HubScreen(
                                 billingState = billingState,
                                 onBuyUpgrade = onBuyUpgrade,
                                 onBuyStorePack = onBuyStorePack,
+                                onRestorePurchases = onRestorePurchases,
                                 onOpenDailyChest = onOpenDailyChest,
                                 onClaimSkillVault = onClaimSkillVault,
                                 onClaimQuests = onClaimQuests

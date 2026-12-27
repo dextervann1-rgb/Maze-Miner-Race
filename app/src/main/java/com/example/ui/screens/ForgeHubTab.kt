@@ -76,6 +76,7 @@ fun ForgeHubTab(
     billingState: BillingUiState,
     onBuyUpgrade: (UpgradeType) -> Unit,
     onBuyStorePack: (StorePackSpec) -> Unit,
+    onRestorePurchases: () -> Unit = {},
     onOpenDailyChest: () -> Unit,
     onClaimSkillVault: () -> Unit,
     onClaimQuests: () -> Unit
@@ -234,6 +235,22 @@ fun ForgeHubTab(
                                 }
                             }
                         }
+                    }
+
+                    OutlinedButton(
+                        onClick = onRestorePurchases,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, ObsidianBorder),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("store_restore_purchases_button")
+                    ) {
+                        Text(
+                            text = "Restore Google Play Purchases",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = TextSecondary
+                        )
                     }
                 }
             }

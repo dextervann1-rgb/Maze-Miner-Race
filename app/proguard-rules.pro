@@ -39,6 +39,16 @@
 # Deterministic Engine Models & Replay Action Payloads
 -keep class com.example.engine.** { *; }
 
+# Google Play In-App Review API
+-keep class com.google.android.play.core.review.** { *; }
+
+# Strip verbose/debug/info logs in release builds while preserving Log.w/e for diagnostics
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}
+
 # Kotlinx Serialization & Coroutines safety
 -keepattributes RuntimeVisibleAnnotations,AnnotationDefault
 -keepclassmembers class kotlinx.serialization.json.** {

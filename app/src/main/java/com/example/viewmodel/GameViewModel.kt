@@ -1207,6 +1207,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onLifecycleResume() {
+        billingManager.restorePurchases(userInitiated = false)
         val lr = _uiState.value.liveRace ?: return
         if (_uiState.value.screen == AppScreen.PLAYING && lr.status == RaceStatus.PLAYING && !lr.paused) {
             syncSoundtrackContext(lr, pausedOverride = false)
@@ -3320,6 +3321,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         billingManager.launchPurchase(activity, pack)
     }
 
+    fun restoreStorePurchases() {
+        billingManager.restorePurchases(userInitiated = true)
+    }
+
     private fun onVerifiedPackPurchase(pack: StorePackSpec) {
         fx.playWin()
         viewModelScope.launch {
@@ -3528,8 +3533,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun checkRemoteServerHealth(url: String) {
         viewModelScope.launch {
-            repository.updateProfile { it.copy(verifierServerUrl = url.trim()) }
-            val health = repository.checkRemoteServerHealth(url)
+            val cleanUrl = url.trim()
+            if (cleanUrl.isNotEmpty() && !com.example.data.VerifierApiFactory.isValidEndpointUrl(cleanUrl)) {
+                val msg = "⚠️ HTTPS URL required for production remote verifier endpoints."
+                _uiState.update { it.copy(remoteServerStatus = msg) }
+                showToast(msg)
+                return@launch
+            }
+            repository.updateProfile { it.copy(verifierServerUrl = cleanUrl) }
+            val health = repository.checkRemoteServerHealth(cleanUrl)
             val status = if (health != null && health.ok) {
                 "✅ v${health.version ?: "?"} • db=${health.db ?: "?"} • runs=${health.leaderboard ?: 0}"
             } else {

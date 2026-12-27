@@ -103,11 +103,34 @@ object VerifierApiFactory {
         .connectTimeout(4, TimeUnit.SECONDS)
         .readTimeout(6, TimeUnit.SECONDS)
         .writeTimeout(6, TimeUnit.SECONDS)
+        .callTimeout(10, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .build()
+
+    /**
+     * Enforces HTTPS for all remote verifier endpoints in production builds.
+     * Local loopback HTTP endpoints (10.0.2.2 / localhost / 127.0.0.1) are permitted only in debug builds.
+     */
+    fun isValidEndpointUrl(
+        baseUrl: String,
+        allowDebugCleartext: Boolean = com.example.BuildConfig.DEBUG
+    ): Boolean {
+        val trimmed = baseUrl.trim()
+        if (trimmed.isEmpty()) return false
+        val uri = runCatching { java.net.URI(trimmed) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase() ?: return false
+        val host = uri.host?.lowercase() ?: return false
+        if (host.isBlank()) return false
+        if (scheme == "https") return true
+        if (scheme == "http" && allowDebugCleartext) {
+            return host == "10.0.2.2" || host == "localhost" || host == "127.0.0.1"
+        }
+        return false
+    }
 
     fun create(baseUrl: String): VerifierApiService? {
         val trimmed = baseUrl.trim()
-        if (trimmed.isEmpty()) return null
+        if (!isValidEndpointUrl(trimmed)) return null
         val normalized = if (trimmed.endsWith("/")) trimmed else "$trimmed/"
         return runCatching {
             Retrofit.Builder()

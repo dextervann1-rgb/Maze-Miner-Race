@@ -829,4 +829,76 @@ class MazeMinerEngineTest {
         assertTrue("Edge Y must stay within vertical safe margins", offRight.y in 150f..1440f)
         assertTrue("Rightward off-screen indicator must point near 0 rad", kotlin.math.abs(offRight.angleRad) < 0.25f)
     }
+
+    @Test
+    fun productionEndpointPolicyRequiresHttpsAndBlocksCleartext() {
+        // Production mode (allowDebugCleartext = false) strictly requires HTTPS
+        assertTrue(
+            com.example.data.VerifierApiFactory.isValidEndpointUrl(
+                "https://verifier.mazeminerrace.com",
+                allowDebugCleartext = false
+            )
+        )
+        assertFalse(
+            com.example.data.VerifierApiFactory.isValidEndpointUrl(
+                "http://verifier.mazeminerrace.com",
+                allowDebugCleartext = false
+            )
+        )
+        assertFalse(
+            com.example.data.VerifierApiFactory.isValidEndpointUrl(
+                "http://10.0.2.2:3001",
+                allowDebugCleartext = false
+            )
+        )
+        assertFalse(
+            com.example.data.VerifierApiFactory.isValidEndpointUrl(
+                "javascript:alert(1)",
+                allowDebugCleartext = false
+            )
+        )
+        assertFalse(
+            com.example.data.VerifierApiFactory.isValidEndpointUrl(
+                "   ",
+                allowDebugCleartext = false
+            )
+        )
+
+        // Debug mode permits local loopback only, never external cleartext hosts
+        assertTrue(
+            com.example.data.VerifierApiFactory.isValidEndpointUrl(
+                "http://10.0.2.2:3001",
+                allowDebugCleartext = true
+            )
+        )
+        assertTrue(
+            com.example.data.VerifierApiFactory.isValidEndpointUrl(
+                "http://localhost:3001",
+                allowDebugCleartext = true
+            )
+        )
+        assertFalse(
+            com.example.data.VerifierApiFactory.isValidEndpointUrl(
+                "http://example.com",
+                allowDebugCleartext = true
+            )
+        )
+    }
+
+    @Test
+    fun playBillingCatalogSkusAreUniqueValidAndPlayConsoleCompliant() {
+        val packs = com.example.billing.BillingManager.PACKS
+        assertEquals(4, packs.size)
+        val ids = packs.map { it.productId }
+        assertEquals("All Play Store SKU IDs must be unique", ids.size, ids.toSet().size)
+        val skuPattern = Regex("^[a-z0-9][a-z0-9_.-]{2,60}$")
+        packs.forEach { pack ->
+            assertTrue("SKU '${pack.productId}' must match Play Console ID syntax", skuPattern.matches(pack.productId))
+            assertTrue("Pack '${pack.productId}' must grant positive gems", pack.gemsGrant > 0)
+            assertTrue("Pack '${pack.productId}' must have a fallback price", pack.fallbackDisplayPrice.startsWith("$"))
+        }
+        val nonConsumables = packs.filter { !it.isConsumable }
+        assertEquals("Exactly one non-consumable Founder bundle expected", 1, nonConsumables.size)
+        assertTrue(nonConsumables.first().unlocksFounderAura)
+    }
 }
